@@ -145,12 +145,13 @@ class ActiveImagePredictionResponse(ImagePredictionResponse):
 
 
 class ActiveVideoPredictionResponse(VideoPredictionResponse):
-    """Extended video prediction response recording checkpoint, source, and thresholds used."""
+    """Extended video prediction response recording checkpoint, source, codec, and thresholds used."""
     source: Optional[str] = None
     model_key: Optional[str] = None
     model_path: Optional[str] = None
     confidence_threshold: Optional[float] = None
     iou_threshold: Optional[float] = None
+    video_codec: Optional[str] = None
 
 
 def _identify_model_meta(resolved_path: Path) -> Dict[str, Any]:
@@ -363,6 +364,38 @@ async def preview_sample(sample_id: str):
     if not sample_file.exists() or not sample_file.is_file():
         raise HTTPException(status_code=404, detail=f"Sample file missing on disk: {matched.path}")
     return FileResponse(path=sample_file)
+
+
+@app.get("/api/v1/analytics-summary")
+async def get_analytics_summary():
+    """Returns authoritative evaluation, threshold calibration, ONNX benchmark, and split provenance artifacts."""
+    import json
+
+    eval_dir = PROJECT_ROOT / "artifacts" / "evaluation"
+
+    def _read_json(path: Path) -> Optional[Dict[str, Any]]:
+        if path.exists() and path.is_file():
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except Exception as exc:
+                logger.warning(f"Failed to read analytics artifact {path}: {exc}")
+        return None
+
+    phase3 = _read_json(eval_dir / "phase3_comparison" / "comparison_summary.json")
+    phase4_bench = _read_json(eval_dir / "phase4_benchmark.json")
+    onnx_bench = _read_json(eval_dir / "onnx_benchmark.json")
+    grouped_split = _read_json(eval_dir / "phase4_grouped_split_report.json")
+
+    return {
+        "phase3_comparison": phase3,
+        "phase4_calibration": phase4_bench.get("threshold_calibration") if phase4_bench else None,
+        "calibration_disclaimer": phase4_bench.get("calibration_disclaimer") if phase4_bench else None,
+        "onnx_benchmark": onnx_bench,
+        "split_provenance": {
+            "source_split": grouped_split.get("leakage_investigation", {}).get("source_split") if grouped_split else None,
+            "grouped_split": grouped_split.get("grouped_split", {}).get("split_audit") if grouped_split else None,
+        } if grouped_split else None,
+    }
 
 
 @app.post("/api/v1/predict/image", response_model=ActiveImagePredictionResponse)
@@ -660,6 +693,7 @@ async def predict_video(
             model_path=str(resolved_model).replace("\\", "/"),
             confidence_threshold=eff_conf,
             iou_threshold=eff_iou,
+            video_codec=metrics.get("video_codec"),
         )
 
     except HTTPException:

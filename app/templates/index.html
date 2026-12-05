@@ -1,51 +1,123 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AquaGuard AI — Floating Plastic Waste Detection</title>
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('aquaguard_theme');
+                var theme = (saved === 'light' || saved === 'dark') ? saved : 'dark';
+                document.documentElement.setAttribute('data-theme', theme);
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
     <link rel="stylesheet" href="/static/css/style.css">
 </head>
+
 <body>
     <div class="app-container">
         <!-- Header -->
         <header class="app-header">
             <div class="header-content">
                 <div class="brand-group">
-                    <div class="brand-icon">🌊</div>
+                    <div class="brand-mark" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M2 12c2.5-3 5.5-3 8 0s5.5 3 8 0 4-1.5 4-1.5" />
+                            <path d="M2 17c2.5-3 5.5-3 8 0s5.5 3 8 0 4-1.5 4-1.5" />
+                            <rect x="7" y="4" width="10" height="5" rx="1.5" />
+                        </svg>
+                    </div>
                     <div>
                         <h1 class="brand-title">AquaGuard <span class="brand-accent">AI</span></h1>
-                        <p class="brand-subtitle">Automated Computer Vision Detection & Post-Detection Analysis of Floating Plastic Waste in Water Bodies</p>
+                        <p class="brand-subtitle">Aquatic Plastic Waste Detection, ROI Feature Analysis & Model
+                            Evaluation</p>
                     </div>
                 </div>
                 <div class="header-status">
                     <div class="status-indicator">
                         <span class="status-dot pulse" id="system-status-dot"></span>
-                        <span class="status-text" id="system-status-text">Connecting to Model...</span>
+                        <span class="status-text" id="system-status-text">Connecting...</span>
                     </div>
                     <div class="model-badge" id="header-model-badge" aria-live="polite">Original Baseline • CPU</div>
+                    <button type="button" class="theme-toggle-btn" id="theme-toggle-btn" aria-pressed="false"
+                        aria-label="Switch color theme">
+                        <svg class="theme-icon" id="theme-icon-sun" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <circle cx="12" cy="12" r="4"></circle>
+                            <path
+                                d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41">
+                            </path>
+                        </svg>
+                        <svg class="theme-icon hidden" id="theme-icon-moon" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                        </svg>
+                        <span id="theme-toggle-label">Light Mode</span>
+                    </button>
                 </div>
             </div>
 
             <!-- Navigation Tabs -->
             <nav class="nav-tabs" role="tablist" aria-label="Dashboard Modules">
-                <button class="nav-tab active" data-tab="image-tab" role="tab" aria-selected="true" aria-controls="image-tab">
-                    <span class="tab-icon" aria-hidden="true">🖼️</span> Module 1 & 3: Image Detection
+                <button type="button" class="nav-tab active" data-tab="image-tab" role="tab" aria-selected="true"
+                    aria-controls="image-tab">
+                    <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        aria-hidden="true">
+                        <rect x="3" y="3" width="18" height="18" rx="2" />
+                        <circle cx="8.5" cy="8.5" r="1.5" />
+                        <path d="M21 15l-5-5L5 21" />
+                    </svg>
+                    <span>Image Detection</span>
                 </button>
-                <button class="nav-tab" data-tab="segmentation-tab" role="tab" aria-selected="false" aria-controls="segmentation-tab">
-                    <span class="tab-icon" aria-hidden="true">🔬</span> Module 2: Segmentation & Features
+                <button type="button" class="nav-tab" data-tab="segmentation-tab" role="tab" aria-selected="false"
+                    aria-controls="segmentation-tab">
+                    <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        aria-hidden="true">
+                        <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                        <path d="M2 17l10 5 10-5" />
+                        <path d="M2 12l10 5 10-5" />
+                    </svg>
+                    <span>ROI Segmentation & Features</span>
                 </button>
-                <button class="nav-tab" data-tab="video-tab" role="tab" aria-selected="false" aria-controls="video-tab">
-                    <span class="tab-icon" aria-hidden="true">🎥</span> Video Analysis
+                <button type="button" class="nav-tab" data-tab="video-tab" role="tab" aria-selected="false"
+                    aria-controls="video-tab">
+                    <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        aria-hidden="true">
+                        <polygon points="23 7 16 12 23 17 23 7" />
+                        <rect x="1" y="5" width="15" height="14" rx="2" />
+                    </svg>
+                    <span>Video Analysis</span>
                 </button>
-                <button class="nav-tab" data-tab="history-tab" role="tab" aria-selected="false" aria-controls="history-tab">
-                    <span class="tab-icon" aria-hidden="true">🕒</span> Prediction History <span class="tab-count-badge hidden" id="history-count-badge">0</span>
+                <button type="button" class="nav-tab" data-tab="history-tab" role="tab" aria-selected="false"
+                    aria-controls="history-tab">
+                    <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        aria-hidden="true">
+                        <circle cx="12" cy="12" r="10" />
+                        <polyline points="12 6 12 12 16 14" />
+                    </svg>
+                    <span>Prediction History</span>
+                    <span class="tab-count-badge hidden" id="history-count-badge">0</span>
                 </button>
-                <button class="nav-tab" data-tab="metrics-tab" role="tab" aria-selected="false" aria-controls="metrics-tab">
-                    <span class="tab-icon" aria-hidden="true">📊</span> Module 4: Performance & Models
+                <button type="button" class="nav-tab" data-tab="metrics-tab" role="tab" aria-selected="false"
+                    aria-controls="metrics-tab">
+                    <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        aria-hidden="true">
+                        <line x1="18" y1="20" x2="18" y2="10" />
+                        <line x1="12" y1="20" x2="12" y2="4" />
+                        <line x1="6" y1="20" x2="6" y2="14" />
+                    </svg>
+                    <span>Model Analytics</span>
                 </button>
             </nav>
         </header>
@@ -55,24 +127,35 @@
             <!-- TAB 1: IMAGE DETECTION -->
             <section id="image-tab" class="tab-pane active" role="tabpanel">
                 <div class="grid-layout">
-                    <!-- Left: Control & Upload Panel -->
+                    <!-- Left: Controls Panel -->
                     <div class="panel upload-panel">
                         <div class="panel-header">
-                            <h2>1. Select or Upload Image</h2>
-                            <p class="panel-desc">Upload aquatic imagery or select preloaded validation samples.</p>
+                            <h2>Input & Inference Configuration</h2>
+                            <p class="panel-desc">Upload aquatic imagery or choose a validation/unseen sample scene.</p>
                         </div>
 
                         <!-- Dropzone -->
-                        <div class="dropzone" id="image-dropzone" tabindex="0" role="button" aria-label="Upload image file">
-                            <input type="file" id="image-file-input" accept=".jpg,.jpeg,.png,.bmp,.webp,.tif,.tiff" hidden>
+                        <div class="dropzone" id="image-dropzone" tabindex="0" role="button"
+                            aria-label="Upload image file">
+                            <input type="file" id="image-file-input" accept=".jpg,.jpeg,.png,.bmp,.webp,.tif,.tiff"
+                                hidden>
                             <div class="dropzone-content">
-                                <div class="dropzone-icon" aria-hidden="true">📥</div>
-                                <p class="dropzone-main-text">Drag & drop image here or <span class="browse-link">browse files</span></p>
-                                <p class="dropzone-sub-text">Supported formats: JPG, JPEG, PNG, BMP, WEBP, TIFF (Max 20MB)</p>
+                                <div class="dropzone-icon-wrap" aria-hidden="true">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                        stroke-width="2">
+                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                        <polyline points="17 8 12 3 7 8" />
+                                        <line x1="12" y1="3" x2="12" y2="15" />
+                                    </svg>
+                                </div>
+                                <p class="dropzone-main-text">Drop image here or <span class="browse-link">browse
+                                        files</span></p>
+                                <p class="dropzone-sub-text">JPG, JPEG, PNG, BMP, WEBP, TIFF (Max 20 MB)</p>
                             </div>
                             <div class="file-preview-info hidden" id="image-file-info">
                                 <span class="file-name" id="image-file-name">filename.jpg</span>
-                                <button type="button" class="btn-clear" id="image-clear-btn" title="Remove file" aria-label="Remove selected image">✕</button>
+                                <button type="button" class="btn-clear" id="image-clear-btn" title="Remove file"
+                                    aria-label="Remove selected image">✕</button>
                             </div>
                         </div>
 
@@ -90,7 +173,7 @@
 
                         <!-- Sample Selector -->
                         <div class="sample-selector-group">
-                            <label class="section-label">Or Select a Sample Scene:</label>
+                            <span class="section-label">Curated Sample Scenes</span>
                             <div class="sample-chips" id="image-sample-chips">
                                 <button type="button" class="chip" data-sample-id="sample_image_1">Val Sample 1</button>
                                 <button type="button" class="chip" data-sample-id="sample_image_2">Val Sample 2</button>
@@ -100,28 +183,33 @@
 
                         <!-- Model Selection -->
                         <div class="controls-group model-select-group">
-                            <label class="section-label" for="image-model-select">Model Checkpoint:</label>
+                            <label class="section-label" for="image-model-select">Model Checkpoint</label>
                             <select id="image-model-select" class="model-select" aria-describedby="image-model-summary">
-                                <option value="baseline" selected>Original Baseline (YOLOv8n, 10 Epochs — Default)</option>
+                                <option value="baseline" selected>Original Baseline (YOLOv8n, 10 Epochs — Default)
+                                </option>
                                 <option value="experiment_b">Experiment B (YOLOv8n, 17/30 Epochs)</option>
                             </select>
                             <div class="model-summary-card" id="image-model-summary" aria-live="polite">
-                                <span class="model-summary-path">Checkpoint: <code>artifacts/training/baseline-10ep/weights/best.pt</code></span>
-                                <span class="model-summary-note">Production default checkpoint (conf=0.25, IoU=0.45).</span>
+                                <span class="model-summary-path">Checkpoint:
+                                    <code>artifacts/training/baseline-10ep/weights/best.pt</code></span>
+                                <span class="model-summary-note">Production default checkpoint (conf=0.25,
+                                    IoU=0.45).</span>
                             </div>
                         </div>
 
                         <!-- Threshold Controls -->
                         <div class="controls-group">
-                            <label class="section-label">Detection Hyperparameters:</label>
-                            
+                            <span class="section-label">Detection Hyperparameters</span>
+
                             <div class="slider-control">
                                 <div class="slider-header">
                                     <label for="image-conf-slider">Confidence Threshold</label>
                                     <span class="slider-value" id="image-conf-val">0.25</span>
                                 </div>
-                                <input type="range" id="image-conf-slider" min="0.05" max="0.95" step="0.05" value="0.25">
-                                <p class="slider-hint">Lower threshold (e.g. 0.25) reveals weaker or partially submerged plastic debris. Higher threshold is more strict and may hide valid detections.</p>
+                                <input type="range" id="image-conf-slider" min="0.05" max="0.95" step="0.05"
+                                    value="0.25">
+                                <p class="slider-hint">Lower threshold (e.g. 0.25) reveals weaker or partially submerged
+                                    plastic debris. Higher threshold is more strict and may hide valid detections.</p>
                             </div>
 
                             <div class="slider-control">
@@ -129,8 +217,10 @@
                                     <label for="image-iou-slider">NMS IoU Threshold</label>
                                     <span class="slider-value" id="image-iou-val">0.45</span>
                                 </div>
-                                <input type="range" id="image-iou-slider" min="0.10" max="0.90" step="0.05" value="0.45">
-                                <p class="slider-hint">Controls Non-Maximum Suppression overlap threshold for filtering duplicate boxes.</p>
+                                <input type="range" id="image-iou-slider" min="0.10" max="0.90" step="0.05"
+                                    value="0.45">
+                                <p class="slider-hint">Controls Non-Maximum Suppression overlap threshold for filtering
+                                    duplicate boxes.</p>
                             </div>
 
                             <div class="checkbox-control">
@@ -143,7 +233,7 @@
 
                         <!-- Run Button -->
                         <button type="button" class="btn-primary" id="btn-run-image">
-                            <span class="btn-text">🔍 Run Plastic Detection</span>
+                            <span class="btn-text">Run Plastic Detection</span>
                             <span class="spinner hidden" id="image-spinner"></span>
                         </button>
                     </div>
@@ -151,20 +241,27 @@
                     <!-- Right: Results Panel -->
                     <div class="panel results-panel">
                         <div class="panel-header">
-                            <h2>2. Detection Output & Metadata</h2>
-                            <p class="panel-desc">Annotated bounding boxes, geometric size categories, and acquisition properties.</p>
+                            <h2>Detection Output & Quantitative Metadata</h2>
+                            <p class="panel-desc">Annotated bounding boxes, confidence scores, and geometric area
+                                categories.</p>
                         </div>
 
                         <!-- Placeholder State -->
                         <div class="placeholder-state" id="image-placeholder">
-                            <div class="placeholder-icon">🎯</div>
-                            <h3>Ready for Inference</h3>
-                            <p>Upload an aquatic image or choose a sample to inspect plastic detections.</p>
+                            <div class="placeholder-svg-wrap" aria-hidden="true">
+                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2">
+                                    <circle cx="11" cy="11" r="8" />
+                                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                                </svg>
+                            </div>
+                            <h3>Ready for Image Inference</h3>
+                            <p>Select a sample scene or upload an aquatic image on the left to inspect YOLOv8n
+                                detections and post-detection features.</p>
                         </div>
 
                         <!-- Output Container -->
                         <div class="output-container hidden" id="image-output-container">
-                            <!-- Metric Stat Cards -->
                             <div class="stats-grid four-col">
                                 <div class="stat-card">
                                     <span class="stat-label">Items Detected</span>
@@ -179,29 +276,28 @@
                                     <span class="stat-value" id="stat-image-dims">0 × 0</span>
                                 </div>
                                 <div class="stat-card">
-                                    <span class="stat-label">Image Format</span>
+                                    <span class="stat-label">Format</span>
                                     <span class="stat-value" id="stat-image-format">JPEG</span>
                                 </div>
                             </div>
 
-                            <!-- Active Run Metadata Strip -->
                             <div class="run-meta-strip" id="image-run-meta">
-                                <span><strong>Model:</strong> <span id="stat-image-model">Original Baseline</span></span>
-                                <span><strong>Thresholds:</strong> <span id="stat-image-thresholds">conf 0.25 • IoU 0.45</span></span>
+                                <span><strong>Model:</strong> <span id="stat-image-model">Original
+                                        Baseline</span></span>
+                                <span><strong>Thresholds:</strong> <span id="stat-image-thresholds">conf 0.25 • IoU
+                                        0.45</span></span>
                             </div>
 
-                            <!-- Alert Banner (for 0 detections or info) -->
                             <div class="alert-banner" id="image-alert-banner" aria-live="polite"></div>
 
-                            <!-- Annotated Image Display -->
                             <div class="image-viewer">
                                 <img id="annotated-image-display" src="" alt="Annotated Detection Result">
                             </div>
 
-                            <!-- Detections Table -->
                             <div class="detections-table-container">
                                 <h3>Detected Objects & Size Descriptors</h3>
-                                <p class="table-subtitle">Note: Size category is a geometric post-processing descriptor based on image-relative area, not a separate trained class.</p>
+                                <p class="table-subtitle">Size category is a geometric post-processing descriptor
+                                    derived from box area relative to the image frame.</p>
                                 <table class="detections-table">
                                     <thead>
                                         <tr>
@@ -214,9 +310,7 @@
                                             <th>Size Category</th>
                                         </tr>
                                     </thead>
-                                    <tbody id="detections-table-body">
-                                        <!-- Populated dynamically -->
-                                    </tbody>
+                                    <tbody id="detections-table-body"></tbody>
                                 </table>
                             </div>
                         </div>
@@ -224,28 +318,35 @@
                 </div>
             </section>
 
-            <!-- TAB 2: SEGMENTATION & FEATURE EXTRACTION (MODULE 2) -->
+            <!-- TAB 2: SEGMENTATION & FEATURE EXTRACTION -->
             <section id="segmentation-tab" class="tab-pane" role="tabpanel">
                 <div class="panel">
                     <div class="panel-header">
-                        <h2>Module 2: Post-Detection Segmentation & Feature Extraction</h2>
-                        <p class="panel-desc">Classical computer vision region segmentation (Otsu/morphology) and quantitative shape/color feature extraction for detected plastic debris.</p>
+                        <h2>Module 2: Post-Detection ROI Segmentation & Feature Extraction</h2>
+                        <p class="panel-desc">Classical computer vision foreground segmentation (Otsu + morphology) and
+                            shape/color descriptors for detected debris.</p>
                     </div>
 
                     <div class="segmentation-placeholder" id="segmentation-placeholder">
-                        <div class="placeholder-icon">🔬</div>
+                        <div class="placeholder-svg-wrap" aria-hidden="true">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
+                                <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                                <path d="M2 17l10 5 10-5" />
+                            </svg>
+                        </div>
                         <h3>No Active Detections Segmented</h3>
-                        <p>Run detection on an image containing floating plastic to inspect segmented ROI masks and extracted geometric/color properties.</p>
+                        <p>Run image detection with ROI Segmentation enabled to inspect binary masks, shape
+                            compactness/solidity, and mean RGB values.</p>
                     </div>
 
                     <div class="segmentation-results-container hidden" id="segmentation-results-container">
                         <div class="seg-notice-box">
-                            <span>ℹ️ <strong>Methodology Note:</strong> This pipeline executes post-detection classical foreground segmentation on bounding-box ROIs. It provides geometric shape and color descriptors to aid environmental analytics without claiming deep-learning semantic ground truth.</span>
+                            <strong>Methodology Note:</strong> Classical foreground segmentation runs strictly inside
+                            YOLO bounding-box ROIs to compute quantitative shape and color features without claiming
+                            semantic pixel-level ground truth.
                         </div>
-
-                        <div class="segmentation-cards-grid" id="segmentation-cards-grid">
-                            <!-- Populated dynamically with segmented object cards -->
-                        </div>
+                        <div class="segmentation-cards-grid" id="segmentation-cards-grid"></div>
                     </div>
                 </div>
             </section>
@@ -253,62 +354,73 @@
             <!-- TAB 3: VIDEO ANALYSIS -->
             <section id="video-tab" class="tab-pane" role="tabpanel">
                 <div class="grid-layout">
-                    <!-- Left: Control & Upload Panel -->
+                    <!-- Left: Video Controls -->
                     <div class="panel upload-panel">
                         <div class="panel-header">
-                            <h2>1. Select or Upload Video</h2>
-                            <p class="panel-desc">Process video streams to track floating debris over time.</p>
+                            <h2>Video Source & Configuration</h2>
+                            <p class="panel-desc">Process aquatic video feeds frame-by-frame with active checkpoint
+                                tracking.</p>
                         </div>
 
-                        <!-- Dropzone -->
-                        <div class="dropzone" id="video-dropzone" tabindex="0" role="button" aria-label="Upload video file">
+                        <div class="dropzone" id="video-dropzone" tabindex="0" role="button"
+                            aria-label="Upload video file">
                             <input type="file" id="video-file-input" accept=".mp4,.avi,.mov,.mkv" hidden>
                             <div class="dropzone-content">
-                                <div class="dropzone-icon" aria-hidden="true">🎬</div>
-                                <p class="dropzone-main-text">Drag & drop video here or <span class="browse-link">browse files</span></p>
-                                <p class="dropzone-sub-text">Supported formats: MP4, AVI, MOV, MKV (Max 50MB)</p>
+                                <div class="dropzone-icon-wrap" aria-hidden="true">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                        stroke-width="2">
+                                        <polygon points="23 7 16 12 23 17 23 7" />
+                                        <rect x="1" y="5" width="15" height="14" rx="2" />
+                                    </svg>
+                                </div>
+                                <p class="dropzone-main-text">Drop video here or <span class="browse-link">browse
+                                        files</span></p>
+                                <p class="dropzone-sub-text">MP4, AVI, MOV, MKV (Max 50 MB)</p>
                             </div>
                             <div class="file-preview-info hidden" id="video-file-info">
                                 <span class="file-name" id="video-file-name">video.mp4</span>
-                                <button type="button" class="btn-clear" id="video-clear-btn" title="Remove file" aria-label="Remove selected video">✕</button>
+                                <button type="button" class="btn-clear" id="video-clear-btn" title="Remove file"
+                                    aria-label="Remove selected video">✕</button>
                             </div>
                         </div>
 
-                        <!-- Inline Input Error Banner -->
                         <div class="alert-banner error hidden" id="video-input-error" role="alert"></div>
 
-                        <!-- Sample Selector -->
                         <div class="sample-selector-group">
-                            <label class="section-label">Or Select a Sample Video Feed:</label>
+                            <span class="section-label">Curated Sample Feeds</span>
                             <div class="sample-chips" id="video-sample-chips">
-                                <button type="button" class="chip" data-sample-id="sample_video_1">Synthetic Water Video (30 frames)</button>
+                                <button type="button" class="chip" data-sample-id="sample_video_1">Synthetic Water Video
+                                    (30 frames)</button>
                             </div>
                         </div>
 
-                        <!-- Model Selection -->
                         <div class="controls-group model-select-group">
-                            <label class="section-label" for="video-model-select">Model Checkpoint:</label>
+                            <label class="section-label" for="video-model-select">Model Checkpoint</label>
                             <select id="video-model-select" class="model-select" aria-describedby="video-model-summary">
-                                <option value="baseline" selected>Original Baseline (YOLOv8n, 10 Epochs — Default)</option>
+                                <option value="baseline" selected>Original Baseline (YOLOv8n, 10 Epochs — Default)
+                                </option>
                                 <option value="experiment_b">Experiment B (YOLOv8n, 17/30 Epochs)</option>
                             </select>
                             <div class="model-summary-card" id="video-model-summary" aria-live="polite">
-                                <span class="model-summary-path">Checkpoint: <code>artifacts/training/baseline-10ep/weights/best.pt</code></span>
-                                <span class="model-summary-note">Production default checkpoint (conf=0.25, IoU=0.45).</span>
+                                <span class="model-summary-path">Checkpoint:
+                                    <code>artifacts/training/baseline-10ep/weights/best.pt</code></span>
+                                <span class="model-summary-note">Production default checkpoint (conf=0.25,
+                                    IoU=0.45).</span>
                             </div>
                         </div>
 
-                        <!-- Threshold Controls -->
                         <div class="controls-group">
-                            <label class="section-label">Detection Hyperparameters:</label>
-                            
+                            <span class="section-label">Detection Hyperparameters</span>
+
                             <div class="slider-control">
                                 <div class="slider-header">
                                     <label for="video-conf-slider">Confidence Threshold</label>
                                     <span class="slider-value" id="video-conf-val">0.25</span>
                                 </div>
-                                <input type="range" id="video-conf-slider" min="0.05" max="0.95" step="0.05" value="0.25">
-                                <p class="slider-hint">Lower threshold (e.g. 0.25) reveals weaker or partially submerged plastic debris. Higher threshold is more strict and may hide valid detections.</p>
+                                <input type="range" id="video-conf-slider" min="0.05" max="0.95" step="0.05"
+                                    value="0.25">
+                                <p class="slider-hint">Lower threshold (e.g. 0.25) reveals weaker or partially submerged
+                                    plastic debris. Higher threshold is more strict and may hide valid detections.</p>
                             </div>
 
                             <div class="slider-control">
@@ -316,41 +428,47 @@
                                     <label for="video-iou-slider">NMS IoU Threshold</label>
                                     <span class="slider-value" id="video-iou-val">0.45</span>
                                 </div>
-                                <input type="range" id="video-iou-slider" min="0.10" max="0.90" step="0.05" value="0.45">
-                                <p class="slider-hint">Controls Non-Maximum Suppression overlap threshold for filtering duplicate boxes.</p>
+                                <input type="range" id="video-iou-slider" min="0.10" max="0.90" step="0.05"
+                                    value="0.45">
+                                <p class="slider-hint">Controls Non-Maximum Suppression overlap threshold for filtering
+                                    duplicate boxes.</p>
                             </div>
                         </div>
 
-                        <!-- Run Button -->
                         <button type="button" class="btn-primary" id="btn-run-video">
-                            <span class="btn-text">⚡ Process Video Feed</span>
+                            <span class="btn-text">Process Video Feed</span>
                             <span class="spinner hidden" id="video-spinner"></span>
                         </button>
 
                         <div class="processing-status-box hidden" id="video-processing-status" aria-live="polite"></div>
-                        
+
                         <div class="cpu-warning-box">
-                            <span>ℹ️ Video processing executes sequentially on CPU (~9.9–16.2 FPS on 480×270 clips). Shorter clips recommended.</span>
+                            Sequential CPU processing runs around ~9.9–16.8 FPS on 480×270 clips depending on model
+                            warmth and environment. Shorter clips are recommended.
                         </div>
                     </div>
 
-                    <!-- Right: Results Panel -->
+                    <!-- Right: Video Results -->
                     <div class="panel results-panel">
                         <div class="panel-header">
-                            <h2>2. Processed Video Stream</h2>
-                            <p class="panel-desc">Continuous detection stream with real-time bounding box annotations.</p>
+                            <h2>Processed Video Playback & Telemetry</h2>
+                            <p class="panel-desc">Frame-level throughput, cumulative detection counts, and rendered
+                                output stream.</p>
                         </div>
 
-                        <!-- Placeholder State -->
                         <div class="placeholder-state" id="video-placeholder">
-                            <div class="placeholder-icon">📽️</div>
+                            <div class="placeholder-svg-wrap" aria-hidden="true">
+                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2">
+                                    <polygon points="5 3 19 12 5 21 5 3" />
+                                </svg>
+                            </div>
                             <h3>Ready for Video Inference</h3>
-                            <p>Upload a video clip or run the 30-frame synthetic test to view annotated playback.</p>
+                            <p>Select the 30-frame synthetic test feed or upload a video clip to review detection
+                                playback and FPS metrics.</p>
                         </div>
 
-                        <!-- Output Container -->
                         <div class="output-container hidden" id="video-output-container">
-                            <!-- Metric Stat Cards -->
                             <div class="stats-grid four-col">
                                 <div class="stat-card">
                                     <span class="stat-label">Frames Processed</span>
@@ -370,19 +488,18 @@
                                 </div>
                             </div>
 
-                            <!-- Active Video Run Metadata Strip -->
                             <div class="run-meta-strip" id="video-run-meta">
-                                <span><strong>Model:</strong> <span id="stat-video-model">Original Baseline</span></span>
-                                <span><strong>Thresholds:</strong> <span id="stat-video-thresholds">conf 0.25 • IoU 0.45</span></span>
+                                <span><strong>Model:</strong> <span id="stat-video-model">Original
+                                        Baseline</span></span>
+                                <span><strong>Thresholds:</strong> <span id="stat-video-thresholds">conf 0.25 • IoU
+                                        0.45</span></span>
+                                <span><strong>Stream:</strong> <span id="stat-video-duration">Pending metadata</span></span>
                             </div>
 
-                            <!-- Alert Banner -->
                             <div class="alert-banner" id="video-alert-banner" aria-live="polite"></div>
 
-                            <!-- Video Player -->
                             <div class="video-player-wrapper">
-                                <video id="annotated-video-player" controls autoplay loop playsinline>
-                                    <source src="" type="video/mp4" id="video-source">
+                                <video id="annotated-video-player" controls playsinline preload="auto" muted>
                                     Your browser does not support HTML5 video playback.
                                 </video>
                             </div>
@@ -397,15 +514,23 @@
                     <div class="history-header-row">
                         <div class="panel-header" style="margin-bottom: 0;">
                             <h2>Inference Prediction History</h2>
-                            <p class="panel-desc">Session log stored locally in the browser without keeping duplicate uploaded files on disk.</p>
+                            <p class="panel-desc">Session log stored locally in browser storage without keeping
+                                duplicate uploaded files on disk.</p>
                         </div>
                         <button type="button" class="btn-secondary" id="btn-clear-history">Clear History</button>
                     </div>
 
                     <div class="placeholder-state" id="history-placeholder">
-                        <div class="placeholder-icon" aria-hidden="true">🕒</div>
+                        <div class="placeholder-svg-wrap" aria-hidden="true">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
+                                <circle cx="12" cy="12" r="10" />
+                                <polyline points="12 6 12 12 16 14" />
+                            </svg>
+                        </div>
                         <h3>No Inference Runs Recorded Yet</h3>
-                        <p>Run an image or video detection from Tab 1 or Tab 3 to record model comparisons here.</p>
+                        <p>Execute an image or video detection run to inspect timestamps, models, thresholds, and
+                            latencies side-by-side.</p>
                     </div>
 
                     <div class="detections-table-container hidden" id="history-table-container">
@@ -427,81 +552,177 @@
                 </div>
             </section>
 
-            <!-- TAB 5: MODEL BASELINE & PERFORMANCE (MODULE 4) -->
+            <!-- TAB 5: MODULE 4 — PERFORMANCE & MODEL ANALYTICS -->
             <section id="metrics-tab" class="tab-pane" role="tabpanel">
-                <div class="metrics-dashboard">
+                <div class="analytics-stack">
+                    <!-- Header Banner -->
                     <div class="metrics-header-card">
                         <div>
                             <h2 id="metrics-title">Verified Baseline Model Evaluation</h2>
-                            <p id="metrics-subtitle">Trained YOLOv8-nano model metrics verified across 341 validation images and 374 object instances.</p>
+                            <p id="metrics-subtitle">Trained YOLOv8n evaluation across 341 TrashCan validation images and 374 object instances (<code>rect=True</code>, <code>imgsz=640</code>, <code>iou=0.7</code>).</p>
                         </div>
                         <div class="badge-status" id="metrics-status-badge">Status: Baseline Default</div>
                     </div>
 
-                    <!-- Verified Score Cards -->
+                    <!-- A. Top-level KPI Cards -->
                     <div class="kpi-grid">
-                        <div class="kpi-card accent-cyan">
-                            <div class="kpi-icon">🎯</div>
-                            <div class="kpi-body">
+                        <div class="kpi-card">
+                            <div class="kpi-top-row">
                                 <span class="kpi-title">Precision (P)</span>
-                                <span class="kpi-number" id="metric-precision">83.44%</span>
-                                <span class="kpi-subtitle">True positive detection accuracy</span>
+                                <span class="kpi-delta" id="kpi-delta-precision">Default</span>
                             </div>
+                            <span class="kpi-number" id="metric-precision">83.44%</span>
+                            <span class="kpi-subtitle">Positive predictive accuracy on validation detections</span>
                         </div>
 
-                        <div class="kpi-card accent-blue">
-                            <div class="kpi-icon">🔍</div>
-                            <div class="kpi-body">
+                        <div class="kpi-card secondary-accent">
+                            <div class="kpi-top-row">
                                 <span class="kpi-title">Recall (R)</span>
-                                <span class="kpi-number" id="metric-recall">67.65%</span>
-                                <span class="kpi-subtitle">Fraction of plastic objects captured</span>
+                                <span class="kpi-delta" id="kpi-delta-recall">Default</span>
                             </div>
+                            <span class="kpi-number" id="metric-recall">67.65%</span>
+                            <span class="kpi-subtitle">Fraction of labeled plastic debris recovered</span>
                         </div>
 
-                        <div class="kpi-card accent-green">
-                            <div class="kpi-icon">📈</div>
-                            <div class="kpi-body">
+                        <div class="kpi-card">
+                            <div class="kpi-top-row">
                                 <span class="kpi-title">mAP @ 0.50</span>
-                                <span class="kpi-number" id="metric-map50">79.41%</span>
-                                <span class="kpi-subtitle">Mean Average Precision at 0.5 IoU</span>
+                                <span class="kpi-delta" id="kpi-delta-map50">Default</span>
                             </div>
+                            <span class="kpi-number" id="metric-map50">79.41%</span>
+                            <span class="kpi-subtitle">Mean Average Precision at 50% IoU threshold</span>
                         </div>
 
-                        <div class="kpi-card accent-purple">
-                            <div class="kpi-icon">🏆</div>
-                            <div class="kpi-body">
+                        <div class="kpi-card secondary-accent">
+                            <div class="kpi-top-row">
                                 <span class="kpi-title">mAP @ 0.50:0.95</span>
-                                <span class="kpi-number" id="metric-map5095">54.90%</span>
-                                <span class="kpi-subtitle">Primary COCO benchmark metric</span>
+                                <span class="kpi-delta" id="kpi-delta-map5095">Default</span>
+                            </div>
+                            <span class="kpi-number" id="metric-map5095">54.90%</span>
+                            <span class="kpi-subtitle">Strict COCO multi-IoU benchmark average</span>
+                        </div>
+                    </div>
+
+                    <!-- B + D: Grouped Bar Chart & Model Comparison Summary Table -->
+                    <div class="analytics-two-col">
+                        <div class="chart-panel">
+                            <div class="chart-panel-header">
+                                <div>
+                                    <h3>Model Performance Comparison</h3>
+                                    <p class="chart-panel-desc">Phase 3 controlled evaluation (<code>rect=True</code>, <code>imgsz=640</code>, <code>iou=0.7</code>, CPU) across 341 val images.</p>
+                                </div>
+                            </div>
+                            <div class="chart-canvas-wrap" id="chart-model-comparison" role="img"
+                                aria-label="Grouped bar chart comparing Original Baseline and Experiment B across Precision, Recall, mAP50, and mAP50-95.">
+                            </div>
+                            <div class="chart-legend" id="legend-model-comparison"></div>
+                        </div>
+
+                        <div class="chart-panel">
+                            <div class="chart-panel-header">
+                                <div>
+                                    <h3>Model Comparison Summary</h3>
+                                    <p class="chart-panel-desc">Identical Phase 3 <code>rect=True</code> validation protocol across both checkpoints.</p>
+                                </div>
+                            </div>
+                            <div class="detections-table-container">
+                                <table class="detections-table" id="model-comparison-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Model</th>
+                                            <th>Checkpoint</th>
+                                            <th>Training Status</th>
+                                            <th>P</th>
+                                            <th>R</th>
+                                            <th>mAP@0.5</th>
+                                            <th>mAP@0.5:0.95</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="model-comparison-tbody"></tbody>
+                                </table>
+                            </div>
+                            <div class="chart-note-bar">
+                                Note: Rectangular validation (<code>rect=True</code>) yields <code>0.7959</code> / <code>0.5492</code> for Baseline; the <code>/api/v1/model-info</code> contract preserves Phase 1 square check values (<code>0.7941</code> / <code>0.5490</code>) for backwards compatibility.
                             </div>
                         </div>
                     </div>
 
-                    <!-- Model Details Table -->
-                    <div class="specs-grid">
-                        <div class="panel spec-card">
-                            <h3>Model Architecture & Parameters</h3>
-                            <ul class="spec-list">
-                                <li><strong>Architecture:</strong> <span>YOLOv8n (Nano)</span></li>
-                                <li><strong>Task:</strong> <span>Single-Class Object Detection ("Plastic")</span></li>
-                                <li><strong>Input Resolution:</strong> <span>640 × 640 px</span></li>
-                                <li><strong>Training Epochs:</strong> <span id="metrics-epochs">10 Epochs (CPU)</span></li>
-                                <li><strong>Batch Size:</strong> <span>8</span></li>
-                                <li><strong>Inference Engine:</strong> <span>Ultralytics / PyTorch</span></li>
-                                <li><strong>Active Device:</strong> <span class="badge-tag" id="metrics-device">CPU</span></li>
-                            </ul>
+                    <!-- C + E: Threshold Calibration & PyTorch vs ONNX Performance -->
+                    <div class="analytics-two-col">
+                        <div class="chart-panel">
+                            <div class="chart-panel-header">
+                                <div>
+                                    <h3>Confidence Threshold Calibration</h3>
+                                    <p class="chart-panel-desc">Operating-point trade-off (<code>conf = 0.25, 0.35, 0.40, 0.45, 0.49</code>, <code>nms_iou=0.45</code>).</p>
+                                </div>
+                                <div class="segmented-control" role="group" aria-label="Threshold metric view">
+                                    <button type="button" class="seg-btn active" data-calib-mode="pr">P &amp; R</button>
+                                    <button type="button" class="seg-btn" data-calib-mode="f1">F1 Score</button>
+                                </div>
+                            </div>
+                            <div class="chart-canvas-wrap" id="chart-threshold-calibration" role="img"
+                                aria-label="Line chart of Precision, Recall, and F1 across confidence thresholds 0.25 to 0.49 for Baseline and Experiment B.">
+                            </div>
+                            <div class="chart-legend" id="legend-threshold-calibration"></div>
+                            <div class="chart-note-bar warning-note" id="calibration-disclaimer-box">
+                                <strong>Validation-Set Calibration Only:</strong> Measured on the 341-image TrashCan
+                                validation split (38/41 validation ROV video IDs overlap train). This is an
+                                operating-point calibration, not independent test generalization proof.
+                            </div>
                         </div>
 
-                        <div class="panel spec-card">
-                            <h3>Performance & Engineering Notes</h3>
-                            <ul class="spec-list">
-                                <li><strong>Average Image Latency:</strong> <span>~73 - 110 ms (CPU)</span></li>
-                                <li><strong>Video Processing Throughput:</strong> <span>~9.9 - 16.2 FPS (480×270 CPU)</span></li>
-                                <li><strong>Validation Dataset:</strong> <span>341 Images / 374 Instances (38/41 ROV video overlap)</span></li>
-                                <li><strong>Checkpoint Location:</strong> <span class="code-path" id="metrics-checkpoint-path">artifacts/training/baseline-10ep/weights/best.pt</span></li>
-                                <li><strong>Evaluation Note:</strong> <span id="metrics-notes">Verified production default baseline checkpoint.</span></li>
-                            </ul>
+                        <div class="chart-panel">
+                            <div class="chart-panel-header">
+                                <div>
+                                    <h3>Runtime Benchmark: PyTorch vs ONNX</h3>
+                                    <p class="chart-panel-desc">Phase 2 Baseline (<code>10ep</code>) CPU benchmarks grouped strictly by input condition.</p>
+                                </div>
+                                <div class="segmented-control" role="group" aria-label="Benchmark scenario selector">
+                                    <button type="button" class="seg-btn active" data-bench-mode="image">25 Images
+                                        (640×640)</button>
+                                    <button type="button" class="seg-btn" data-bench-mode="video">30-Frame Video
+                                        (480×270)</button>
+                                </div>
+                            </div>
+                            <div class="chart-canvas-wrap" id="chart-runtime-benchmark" role="img"
+                                aria-label="Bar chart comparing PyTorch and ONNX Runtime latency and FPS under separated image batch and video conditions.">
+                            </div>
+                            <div class="chart-legend" id="legend-runtime-benchmark"></div>
+                            <div class="chart-note-bar" id="runtime-benchmark-note">
+                                Measurement condition: Identical 640×640 letterboxed BGR images, warmup=5, CPU (<code>artifacts/evaluation/onnx_benchmark.json</code>).
+                            </div>
                         </div>
+                    </div>
+
+                    <!-- F. Compact Expandable Configuration & Provenance Panels -->
+                    <div class="provenance-grid">
+                        <details class="accordion-card" open>
+                            <summary>Active Checkpoint Configuration &amp; Architecture</summary>
+                            <div class="accordion-body">
+                                <ul class="spec-list">
+                                    <li><strong>Architecture</strong><span>YOLOv8n (Single-Class <code>0: plastic</code>, <code>640×640</code>)</span></li>
+                                    <li><strong>Production Default</strong><span>Original Baseline (<code>artifacts/training/baseline-10ep/weights/best.pt</code>)</span></li>
+                                    <li><strong>Optional Candidate</strong><span>Experiment B (<code>artifacts/training/experiments/experiment-B-30ep/weights/best.pt</code>, stopped at 17/30 epochs)</span></li>
+                                    <li><strong>Training Epochs (Selected)</strong><span id="metrics-epochs">10 Epochs (CPU)</span></li>
+                                    <li><strong>Active Device</strong><span class="badge-tag" id="metrics-device">CPU</span></li>
+                                    <li><strong>Checkpoint Path</strong><span class="code-path" id="metrics-checkpoint-path">artifacts/training/baseline-10ep/weights/best.pt</span></li>
+                                    <li><strong>Selection Note</strong><span id="metrics-notes">Verified production default baseline checkpoint.</span></li>
+                                </ul>
+                            </div>
+                        </details>
+
+                        <details class="accordion-card" open>
+                            <summary>Dataset Provenance &amp; Leakage Transparency</summary>
+                            <div class="accordion-body">
+                                <ul class="spec-list">
+                                    <li><strong>Training Split Used by Both Checkpoints</strong><span>Original TrashCan YOLO (<code>1,412</code> train / <code>341</code> val images)</span></li>
+                                    <li><strong>Original Split Video Overlap</strong><span>38 of 41 validation ROV video IDs overlap train sequences</span></li>
+                                    <li><strong>Non-Overlapping Grouped Split Ready</strong><span class="code-path">artifacts/yolo_dataset_video_grouped/</span></li>
+                                    <li><strong>Grouped Split Integrity</strong><span id="grouped-split-summary">1,402 train / 351 val images • 0 shared video IDs</span></li>
+                                    <li><strong>Generalization Status</strong><span>Existing checkpoints have NOT been trained on the grouped split yet</span></li>
+                                </ul>
+                            </div>
+                        </details>
                     </div>
                 </div>
             </section>
@@ -509,11 +730,16 @@
 
         <!-- Footer -->
         <footer class="app-footer">
-            <p>AquaGuard AI • Environmental Computer Vision Research Platform • Monorepo Integration</p>
+            <p>AquaGuard AI • Aquatic Plastic Waste Computer Vision Platform • FastAPI + YOLOv8n + Classical CV</p>
         </footer>
     </div>
 
+    <!-- Floating Shared Chart Tooltip -->
+    <div class="chart-tooltip hidden" id="chart-tooltip" role="tooltip"></div>
+
     <!-- Scripts -->
+    <script src="/static/js/charts.js"></script>
     <script src="/static/js/app.js"></script>
 </body>
+
 </html>

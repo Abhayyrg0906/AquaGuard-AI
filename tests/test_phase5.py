@@ -181,3 +181,84 @@ def test_e2e_invalid_file_handling_and_temp_cleanup():
 
     after_uploads = set(PREDICTIONS_DIR.glob("upload_*"))
     assert after_uploads == before_uploads
+
+
+def test_analytics_summary_endpoint_and_ui_theme_assets():
+    import re
+
+    res = client.get("/api/v1/analytics-summary")
+    assert res.status_code == 200
+    payload = res.json()
+
+    rect = payload["phase3_comparison"]["validation_rect_true"]
+    assert rect["baseline_10ep"]["precision"] == pytest.approx(0.8344)
+    assert rect["experiment_B_30ep"]["precision"] == pytest.approx(0.8595)
+
+    calib = payload["phase4_calibration"]
+    assert [pt["confidence"] for pt in calib["baseline"]] == [0.25, 0.35, 0.4, 0.45, 0.49]
+    assert [pt["confidence"] for pt in calib["experiment_b"]] == [0.25, 0.35, 0.4, 0.45, 0.49]
+    assert payload["onnx_benchmark"]["image_benchmark"]["pytorch"]["fps"] == pytest.approx(10.59)
+    assert payload["split_provenance"]["grouped_split"]["shared_video_ids_count"] == 0
+
+    charts_js = client.get("/static/js/charts.js")
+    assert charts_js.status_code == 200
+    assert "renderModelComparisonChart" in charts_js.text
+
+    html = client.get("/").text
+    assert 'id="theme-toggle-btn"' in html
+    assert "aquaguard_theme" in html
+    assert 'id="chart-model-comparison"' in html
+    assert 'id="chart-threshold-calibration"' in html
+    assert 'id="chart-runtime-benchmark"' in html
+
+    js_text = Path("app/static/js/app.js").read_text(encoding="utf-8") + charts_js.text
+    dom_ids = sorted(set(re.findall(r"getElementById\('([^']+)'\)", js_text)))
+    missing = [dom_id for dom_id in dom_ids if f'id="{dom_id}"' not in html]
+    assert missing == []
+
+
+def test_browser_compatible_h264_faststart_and_range_streaming():
+    from ml_pipeline.video_inference import inspect_video_file
+
+    html = client.get("/").text
+    assert 'id="annotated-video-player"' in html
+    assert 'id="stat-video-duration"' in html
+    assert "autoplay" not in html.lower()
+
+    js = Path("app/static/js/app.js").read_text(encoding="utf-8")
+    for evt in ("loadedmetadata", "loadeddata", "canplay", "error"):
+        assert evt in js
+
+    prev_url = None
+    for model_key, conf in [("baseline", "0.25"), ("experiment_b", "0.45")]:
+        res = client.post(
+            "/api/v1/predict/video",
+            data={"sample_id": "sample_video_1", "model_key": model_key, "confidence": conf, "iou": "0.45"},
+        )
+        assert res.status_code == 200
+        payload = res.json()
+        assert payload["video_codec"] == "h264"
+        media_url = payload["output_video_url"]
+        assert media_url != prev_url
+        prev_url = media_url
+
+        out_file = PREDICTIONS_DIR / media_url.split("/")[-1]
+        info = inspect_video_file(out_file)
+        assert info["exists"] is True
+        assert info["size_bytes"] > 0
+        assert info["has_avc1"] is True
+        assert info["has_mp4v"] is False
+        assert info["faststart"] is True
+        assert info["decodable"] is True
+        assert info["frames"] == 30
+
+        r_full = client.get(media_url)
+        assert r_full.status_code == 200
+        assert r_full.headers["content-type"] == "video/mp4"
+        assert r_full.headers.get("accept-ranges") == "bytes"
+
+        r_range = client.get(media_url, headers={"Range": "bytes=0-1023"})
+        assert r_range.status_code == 206
+        assert r_range.headers.get("content-range", "").startswith("bytes 0-1023/")
+
+
