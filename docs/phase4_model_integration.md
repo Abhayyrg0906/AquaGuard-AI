@@ -119,6 +119,8 @@ Created cleanly in `artifacts/yolo_dataset_video_grouped/` without modifying `ar
 
 Audit and split report stored in `artifacts/evaluation/phase4_grouped_split_report.json` and `artifacts/yolo_dataset_video_grouped/split_report.json`.
 
+> **Training Provenance Note:** Both existing checkpoints (`baseline` and `experiment_b`) were trained on the original split (`artifacts/yolo_dataset/`), not on `artifacts/yolo_dataset_video_grouped/`. Therefore, no independent grouped-split generalization is claimed for either current checkpoint.
+
 ---
 
 ## 7. Verification Status

@@ -10,71 +10,57 @@ AquaGuard AI is a software system designed to automate the detection, localizati
 
 ---
 
-## Planned Architecture
+## Implemented Architecture
 
-The project is structured as a multi-component system designed for scalability, ease of deployment, and high-performance inference:
+AquaGuard AI is implemented as a unified Python monorepo powered by a **FastAPI** backend, an interactive **HTML5 / CSS3 / Vanilla JavaScript** research dashboard, and a modular **YOLOv8n + Classical CV (Otsu/Morphology)** ML pipeline:
 
 ```
                   ┌────────────────────────────────────────┐
-                  │          React + TS Frontend           │
-                  │   (Dashboard, Analytics, Maps, UI)     │
+                  │   HTML5 / CSS3 / JS Research Dashboard │
+                  │  (Model Select, Image/Video, History)  │
                   └───────────────────▲────────────────────┘
-                                      │  REST API
-                                      │  WebSockets
+                                      │  REST API (/api/v1/*)
+                                      │  Media Static (/media/*)
                   ┌───────────────────▼────────────────────┐
-                  │            FastAPI Backend             │
-                  │      (Inference Service & Data API)    │
-                  └───────▲────────────────────────▲───────┘
-                          │ DB Connection          │ Run Inference
-                          │                        │ / Load Model
-  ┌───────────────────────▼───────┐        ┌───────▼───────────────────────┐
-  │      PostgreSQL Database      │        │       Python ML Pipeline      │
-  │ (Hotspots, Alerts, Analytics) │        │  (Model Training & Artifacts) │
-  └───────────────────────────────┘        └───────────────────────────────┘
+                  │         FastAPI Backend (app/)         │
+                  │    Validation, Thresholds, Inference   │
+                  └───────────────────▲────────────────────┘
+                                      │
+                  ┌───────────────────▼────────────────────┐
+                  │       ML & CV Pipeline (ml_pipeline/)  │
+                  │ YOLOv8n • Preprocessing • Otsu/Features│
+                  │ Config Registry • Audit • Grouped Split│
+                  └────────────────────────────────────────┘
 ```
 
-### Components
+### Core Components
 
-1. **Python ML Pipeline**
-   - Implements model training, evaluation, and exporting using modern deep learning/computer vision frameworks.
-   - Manages data ingestion, preprocessing, and augmentation.
-   - Integrates ML experiment tracking (e.g., MLflow, Weights & Biases) to monitor runs, hyperparameters, and artifacts.
+1. **ML & Computer Vision Pipeline (`ml_pipeline/`)**
+   - `config.py`: Project-local Ultralytics settings (`YOLO_CONFIG_DIR=./.ultralytics`), `.env` loading, `MODEL_REGISTRY` (`baseline` default and optional `experiment_b`), checkpoint validation, and threshold bounds checks.
+   - `preprocessing.py`: Image validation, metadata extraction, LAB-space CLAHE luminance enhancement, and aspect-ratio preserving resize.
+   - `segmentation.py` & `features.py`: Post-detection Otsu thresholding + morphological ROI segmentation and geometric/color feature extraction.
+   - `inference.py` & `video_inference.py`: Single-class YOLOv8n detector (`plastic`) with `small` / `medium` / `large` area categorization and sequential video processing.
+   - `prepare_dataset.py`, `prepare_yolo.py`, `prepare_grouped_split.py`, `audit.py`: Dataset conversion, dataset auditing, and zero-leakage video-ID-grouped split builder (`artifacts/yolo_dataset_video_grouped/`).
 
-2. **FastAPI Backend**
-   - Serving layer exposing REST API endpoints for image/video upload and automated classification.
-   - Real-time notification endpoints (WebSockets) for incoming detections.
-   - Integrates with the database to log location coordinates, classification labels, timestamps, and confidence scores.
-
-3. **React + TypeScript Frontend**
-   - A dashboard featuring live tracking maps, charts showing pollution levels, hotspots, and historical trends.
-   - Image/video analysis interface where users can drag-and-drop media to preview detections in real time.
-
-4. **PostgreSQL Database**
-   - Storage for detection history, environmental metadata, geospatial data, and system configurations.
-
-5. **CI/CD & DevOps**
-   - **Docker:** Multi-stage container setup for easy local orchestrations (`docker-compose`) and production deployment.
-   - **GitHub Actions:** CI workflow to run linters, formatters, and automated testing suites across the stack.
+2. **FastAPI Backend & Dashboard (`app/`)**
+   - `app/main.py` & `app/schemas.py`: REST API (`/api/v1/health`, `/api/v1/model-info`, `/api/v1/samples`, `/api/v1/samples/{id}/preview`, `/api/v1/predict/image`, `/api/v1/predict/video`), Pydantic response models, corrupted-upload `400` validation, and `finally:` temporary upload cleanup.
+   - `app/templates/index.html`, `app/static/css/style.css`, `app/static/js/app.js`: Multi-tab academic demonstration UI supporting checkpoint switching, local image preview, confidence/NMS IoU sliders, segmentation inspection, video playback, and browser-stored prediction history (`localStorage`).
 
 ---
 
-## Planned Directory Structure
-
-Once development begins, the repository is planned to follow this structure:
+## Repository Structure
 
 ```text
 AquaGuard-AI/
-├── .github/              # GitHub Actions workflows and templates
-├── backend/              # FastAPI application source code
-├── frontend/             # React + TypeScript application source code
-├── ml_pipeline/          # Python training scripts, data prep, and model exports
-├── tests/                # Core test suite (pytest, frontend tests)
-├── docker/               # Dockerfiles and orchestration files
-├── .env.example          # Environment variables template
-├── .gitignore            # Git exclusion rules
-├── LICENSE               # MIT License file
-├── CONTRIBUTING.md       # Contribution guidelines
-└── README.md             # Project documentation
+├── app/                          # FastAPI application, schemas, templates & static JS/CSS
+├── ml_pipeline/                  # Training, evaluation, preprocessing, segmentation, inference & audits
+├── tests/                        # Automated pytest suite
+├── docs/                         # Technical reports, architecture, demo script & deployment docs
+├── artifacts/                    # Datasets, trained weights, ONNX export, evaluations & predictions
+├── .env.example                  # Public environment variable template
+├── pyproject.toml                # Pytest configuration
+├── requirements-current.txt      # Verified Python environment snapshot
+└── README.md                     # Project overview and usage guide
 ```
 
 ---
@@ -180,39 +166,47 @@ AquaGuard AI includes an integrated web application powered by **FastAPI** that 
 
 ### 1. Starting the Application
 
-Launch the local web server:
+Configure `.env` from `.env.example` (uses project-local `YOLO_CONFIG_DIR=./.ultralytics` and keeps `AQUAGUARD_MODEL=baseline` by default), install dependencies from `requirements-current.txt`, and launch the server:
 ```bash
-python -m app.main
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-Or with Uvicorn:
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-Open your browser and navigate to: `http://localhost:8000`
+Open your browser and navigate to: `http://127.0.0.1:8000/`
 
 ### 2. Web Interface Features
 
-- **Image Detection Tab:**
-  - Drag-and-drop custom aquatic images or select pre-loaded validation samples.
-  - Dynamically adjust Confidence and NMS IoU thresholds.
-  - View real-time annotated bounding boxes, item count, inference latency, and detection tables.
+- **Model Checkpoint Selector:** Switch dynamically between **Original Baseline** (`baseline`, default) and **Experiment B** (`experiment_b`, stopped at Epoch 17) across Image and Video workflows.
+- **Image Detection Tab (Module 1 & 3):**
+  - Drag-and-drop custom aquatic images or select curated validation/test samples with instant source preview.
+  - Dynamically adjust Confidence (`0.25` default) and NMS IoU (`0.45` default) thresholds.
+  - View annotated bounding boxes, confidence scores, object size categories, and inline empty/error guidance.
+- **Segmentation & Features Tab (Module 2):** Inspect Otsu binary ROI masks, contour metrics, and RGB color descriptors.
 - **Video Analysis Tab:**
-  - Upload video clips or execute detection on pre-loaded synthetic water body feeds.
-  - View sequential frame processing metrics (FPS, total detections, average latency).
-  - Stream and playback annotated output videos directly in the browser.
-- **Model Baseline & Metrics Tab:**
-  - View verified baseline metrics: **Precision (83.44%)**, **Recall (67.65%)**, **mAP@0.5 (79.41%)**, **mAP@0.5:0.95 (54.90%)**.
-  - Inspect model architecture parameters and hardware performance notes.
+  - Upload video clips or run the synthetic water body test video with live CPU status feedback, processed video playback, frame count, detections, and FPS.
+- **Prediction History Tab:** Session history persisted in browser `localStorage` without keeping duplicate uploaded files on disk.
+- **Model Performance & Baseline Tab (Module 4):**
+  - Compare verified checkpoint metrics (Baseline: Precision `83.44%`, Recall `67.65%`, mAP@0.5 `79.41%`, mAP@0.5:0.95 `54.90%`) and Experiment B's validation profile.
 
 ### 3. Core REST API Endpoints
 
 - `GET /` - Interactive Demo Web Interface.
-- `GET /api/v1/health` - System health and active model loading status.
-- `GET /api/v1/model-info` - Active model metadata and verified baseline metrics.
-- `GET /api/v1/samples` - Curated sample images and videos for rapid testing.
-- `POST /api/v1/predict/image` - Executes plastic detection on uploaded/sample images.
-- `POST /api/v1/predict/video` - Executes sequential frame detection on uploaded/sample videos.
-- Interactive Swagger API documentation: `http://localhost:8000/docs`
+- `GET /api/v1/health` - System health, active model key, device, and default threshold settings.
+- `GET /api/v1/model-info` - Active or requested (`?model_key=...`) checkpoint metadata, catalog, and metrics.
+- `GET /api/v1/samples` & `GET /api/v1/samples/{sample_id}/preview` - Curated sample list and image/video preview.
+- `POST /api/v1/predict/image` - Executes plastic detection + optional Otsu ROI segmentation with temporary upload cleanup.
+- `POST /api/v1/predict/video` - Executes sequential frame detection with temporary upload cleanup.
+- Interactive Swagger API documentation: `http://127.0.0.1:8000/docs`
+
+---
+
+## Documentation Index
+
+- [docs/project_architecture.md](file:///c:/Projects/AquaGuard-AI/docs/project_architecture.md) — End-to-end implemented system architecture and data flows
+- [docs/module_implementation.md](file:///c:/Projects/AquaGuard-AI/docs/module_implementation.md) — Four academic modules specification
+- [docs/model_improvement.md](file:///c:/Projects/AquaGuard-AI/docs/model_improvement.md) — Phase 3 dataset audit, Experiment B (17 epochs) & error analysis
+- [docs/phase4_model_integration.md](file:///c:/Projects/AquaGuard-AI/docs/phase4_model_integration.md) — Checkpoint registry, threshold calibration & zero-leakage grouped split
+- [docs/phase5_dashboard_deployment.md](file:///c:/Projects/AquaGuard-AI/docs/phase5_dashboard_deployment.md) — Dashboard enhancements & deployment readiness guide
+- [docs/phase6_final_validation.md](file:///c:/Projects/AquaGuard-AI/docs/phase6_final_validation.md) — Final validation checklist, integrity verification & limitations
+- [docs/demo_script.md](file:///c:/Projects/AquaGuard-AI/docs/demo_script.md) — Step-by-step academic demonstration script
 
 ---
 
@@ -238,13 +232,13 @@ Open your browser and navigate to: `http://localhost:8000`
 ## Current Limitations & Next Improvements
 
 ### Current Limitations:
-1. **Single-Class Baseline:** The model is currently a plastic-only detection model (class 0: `plastic`).
-2. **CPU Throughput Constraint:** Video processing runs at approximately ~7.16 - 7.51 FPS with an average latency of ~127 - 136 ms per frame on CPU, which does not meet real-time edge video requirements (>30 FPS).
-3. **Deferred Experiments:** Optimization experiments (Experiment C with AdamW/mosaic tuning and Experiment D with YOLOv8-small) are planned and documented in `docs/experiment_plan.md` but deferred for GPU execution to prevent long CPU compute runs.
+1. **Single-Class Baseline:** Both checkpoints detect class `0: plastic` only (size categories are post-processing geometric descriptors, not separate trained classes).
+2. **TrashCan Video-Sequence Overlap in Original Training Split:** Both Original Baseline and Experiment B checkpoints were trained on `artifacts/yolo_dataset` (`38` of `41` val ROV video IDs overlap train). A clean, non-overlapping video-grouped dataset (`artifacts/yolo_dataset_video_grouped/`, `0` shared video IDs) has been prepared for future training, so current metrics do not represent independent grouped-split generalization.
+3. **Experiment B Early Stopping & Low-Threshold FPs:** Experiment B stopped after 17/30 epochs on CPU; it improves small-object recall and mAP@0.5 but produces more false positives at `conf=0.25` (`120` vs `89`), making threshold calibration (`conf=0.45–0.49`) helpful when inspecting Experiment B.
+4. **CPU Throughput Constraint:** Sequential CPU video processing achieves ~9.9–16.8 FPS on `480×270` synthetic clips depending on active checkpoint/warmth, which limits real-time HD streaming without GPU execution.
 
 ### Next Improvements:
-1. **GPU Scale Training:** Fine-tune for longer epochs (30–100) using GPU acceleration.
-2. **Multi-Class Detection:** Extend the model taxonomy to other forms of marine pollution (e.g. glass, metal, wood, organic debris).
-3. **Data Augmentation:** Integrate brightness, contrast, water reflections, and occlusion data augmentations to increase model robustness.
-4. **Model Optimization:** Export to TensorRT or ONNX Runtime to optimize throughput for real-time edge deployments.
+1. **Retrain on Non-Overlapping Grouped Split:** Train and benchmark models on `artifacts/yolo_dataset_video_grouped/dataset.yaml` (GPU recommended) for uncorrupted sequence-level generalization metrics.
+2. **Threshold & ONNX Runtime Deployment Integration:** Integrate `artifacts/training/onnx/best.onnx` directly into FastAPI inference and tune operating thresholds for deployment.
+3. **Multi-Class Debris Taxonomy:** Expand training labels beyond `plastic` to additional marine pollutants.
 
