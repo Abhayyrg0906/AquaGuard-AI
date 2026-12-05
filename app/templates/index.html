@@ -557,6 +557,71 @@
                                     <tbody id="video-tracking-tbody"></tbody>
                                 </table>
                             </div>
+
+                            <div class="video-export-bar" id="video-export-toolbar">
+                                <div class="video-export-meta">
+                                    <h3>Export Session Analytics &amp; Report</h3>
+                                    <span class="session-id-pill" id="video-session-badge">Session: Pending</span>
+                                </div>
+                                <div class="export-actions-group">
+                                    <button type="button" class="btn-secondary btn-export" id="btn-export-video-csv" disabled>Export CSV</button>
+                                    <button type="button" class="btn-secondary btn-export" id="btn-export-video-json" disabled>Export JSON</button>
+                                    <button type="button" class="btn-primary btn-export" id="btn-download-video-report" disabled>Download Report</button>
+                                </div>
+                            </div>
+                            <div class="alert-banner hidden" id="video-export-status" role="status" aria-live="polite"></div>
+
+                            <div class="video-analytics-section" id="video-analytics-section">
+                                <div class="analytics-two-col">
+                                    <div class="chart-panel">
+                                        <div class="chart-panel-header">
+                                            <div>
+                                                <h3>Detections &amp; Active Tracks Over Time</h3>
+                                                <p class="chart-panel-desc">Frame-by-frame plastic detections and active ByteTrack trajectories.</p>
+                                            </div>
+                                        </div>
+                                        <div class="chart-canvas-wrap" id="chart-video-timeline" role="img"
+                                            aria-label="Line chart of detections and active tracks over processed frames."></div>
+                                        <div class="chart-legend" id="legend-video-timeline"></div>
+                                    </div>
+
+                                    <div class="chart-panel">
+                                        <div class="chart-panel-header">
+                                            <div>
+                                                <h3>Object Size Distribution</h3>
+                                                <p class="chart-panel-desc">Relative area breakdown across frame detections and unique tracks.</p>
+                                            </div>
+                                        </div>
+                                        <div class="chart-canvas-wrap" id="chart-video-sizes" role="img"
+                                            aria-label="Grouped bar chart comparing small, medium, and large plastic detections."></div>
+                                        <div class="chart-legend" id="legend-video-sizes"></div>
+                                    </div>
+                                </div>
+
+                                <div class="analytics-two-col">
+                                    <div class="chart-panel">
+                                        <div class="chart-panel-header">
+                                            <div>
+                                                <h3>Track Duration Distribution</h3>
+                                                <p class="chart-panel-desc">Histogram of continuous track persistence durations (seconds).</p>
+                                            </div>
+                                        </div>
+                                        <div class="chart-canvas-wrap" id="chart-video-durations" role="img"
+                                            aria-label="Histogram of tracked plastic object durations."></div>
+                                    </div>
+
+                                    <div class="chart-panel">
+                                        <div class="chart-panel-header">
+                                            <div>
+                                                <h3>Track Confidence Distribution</h3>
+                                                <p class="chart-panel-desc">Histogram of mean YOLOv8n detection confidence per tracked object.</p>
+                                            </div>
+                                        </div>
+                                        <div class="chart-canvas-wrap" id="chart-video-confidences" role="img"
+                                            aria-label="Histogram of average confidence scores across tracked objects."></div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>

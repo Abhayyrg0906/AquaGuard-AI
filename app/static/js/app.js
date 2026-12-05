@@ -119,6 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
         selectedModelKey: 'baseline',
         activeDevice: 'CPU',
         latestPrediction: null,
+        latestVideoSession: null,
         history: [],
         analytics: FALLBACK_ANALYTICS,
         calibMode: 'pr',
@@ -215,6 +216,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const distLargeCount = document.getElementById('dist-large-count');
     const videoTrackingTableContainer = document.getElementById('video-tracking-table-container');
     const videoTrackingTbody = document.getElementById('video-tracking-tbody');
+    const videoSessionBadge = document.getElementById('video-session-badge');
+    const btnExportVideoCsv = document.getElementById('btn-export-video-csv');
+    const btnExportVideoJson = document.getElementById('btn-export-video-json');
+    const btnDownloadVideoReport = document.getElementById('btn-download-video-report');
+    const videoExportStatus = document.getElementById('video-export-status');
 
     // History Tab
     const historyCountBadge = document.getElementById('history-count-badge');
@@ -312,6 +318,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
         renderAllAnalyticsCharts();
+        if (state.latestVideoSession) {
+            renderVideoAnalyticsCharts(state.latestVideoSession);
+        }
     }
 
     if (themeToggleBtn) {
@@ -1211,6 +1220,104 @@ document.addEventListener('DOMContentLoaded', () => {
             annotatedVideoPlayer.src = data.output_video_url;
             annotatedVideoPlayer.load();
         }
+
+        state.latestVideoSession = data;
+        const sid = data.session_id || null;
+        if (videoSessionBadge) {
+            videoSessionBadge.textContent = sid ? `Session: ${sid}` : 'Session: Unavailable';
+        }
+        [btnExportVideoCsv, btnExportVideoJson, btnDownloadVideoReport].forEach(btn => {
+            if (btn) btn.disabled = !sid;
+        });
+        hideBanner(videoExportStatus);
+        renderVideoAnalyticsCharts(data);
+    }
+
+    function renderVideoAnalyticsCharts(data) {
+        if (!window.AquaCharts || !data) return;
+        const analytics = data.video_analytics || {};
+        const timeline = analytics.timeline || data.frame_timeline || [];
+        window.AquaCharts.renderVideoTimelineChart('chart-video-timeline', 'legend-video-timeline', timeline);
+        window.AquaCharts.renderVideoSizeChart(
+            'chart-video-sizes',
+            'legend-video-sizes',
+            analytics.size_distribution || data.size_distribution,
+            analytics.unique_size_distribution || data.unique_size_distribution
+        );
+        window.AquaCharts.renderVideoHistogramChart(
+            'chart-video-durations',
+            analytics.duration_histogram || [],
+            'Tracked Objects',
+            'accentPrimary'
+        );
+        window.AquaCharts.renderVideoHistogramChart(
+            'chart-video-confidences',
+            analytics.confidence_histogram || [],
+            'Tracked Objects',
+            'accentSecondary'
+        );
+    }
+
+    async function downloadSessionArtifact(btn, endpointSuffix, fallbackFilename, actionLabel) {
+        const sid = state.latestVideoSession && state.latestVideoSession.session_id;
+        if (!sid) {
+            showBanner(videoExportStatus, 'warning', 'Run video analysis first before exporting.');
+            return;
+        }
+        const origText = btn ? btn.textContent : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = `Exporting...`;
+        }
+        hideBanner(videoExportStatus);
+        try {
+            const res = await fetch(`/api/v1/video/sessions/${encodeURIComponent(sid)}${endpointSuffix}`);
+            if (!res.ok) {
+                let detail = `Export failed (${res.status})`;
+                try {
+                    const errBody = await res.json();
+                    if (errBody && errBody.detail) detail = errBody.detail;
+                } catch (_) {}
+                throw new Error(detail);
+            }
+            const blob = await res.blob();
+            const disp = res.headers.get('content-disposition') || '';
+            const match = disp.match(/filename="([^"]+)"/i);
+            const filename = match ? match[1] : fallbackFilename;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showBanner(videoExportStatus, 'success', `Downloaded ${actionLabel}: ${filename}`);
+        } catch (err) {
+            console.error('Export error:', err);
+            showBanner(videoExportStatus, 'error', `Export Error: ${err.message}`);
+        } finally {
+            if (btn) {
+                btn.textContent = origText;
+                btn.disabled = !(state.latestVideoSession && state.latestVideoSession.session_id);
+            }
+        }
+    }
+
+    if (btnExportVideoCsv) {
+        btnExportVideoCsv.addEventListener('click', () => {
+            downloadSessionArtifact(btnExportVideoCsv, '/export/csv', 'aquaguard_tracks.csv', 'CSV track table');
+        });
+    }
+    if (btnExportVideoJson) {
+        btnExportVideoJson.addEventListener('click', () => {
+            downloadSessionArtifact(btnExportVideoJson, '/export/json', 'aquaguard_analytics.json', 'JSON analytics export');
+        });
+    }
+    if (btnDownloadVideoReport) {
+        btnDownloadVideoReport.addEventListener('click', () => {
+            downloadSessionArtifact(btnDownloadVideoReport, '/report', 'aquaguard_report.html', 'HTML summary report');
+        });
     }
 
     // -------------------------------------------------------------------------

@@ -10,7 +10,7 @@ AquaGuard AI is a modular computer vision system for detecting and analyzing flo
 │  • Synchronized Model Selector (Baseline, Experiment B, Grouped YOLOv8n)   │
 │  • Image Detection + Input Preview + Confidence / NMS IoU Sliders         │
 │  • Module 2 Otsu Segmentation Masks & Geometric/Color Features            │
-│  • Video Analysis + ByteTrack Unique Object Counting & H.264 Playback     │
+│  • Video Analysis + ByteTrack Unique Counting + Charts & CSV/JSON/HTML Export│
 │  • Session Prediction History (localStorage) & Model Metrics Comparison   │
 └────────────────────────────────────▲──────────────────────────────────────┘
                                      │ HTTP / Multipart Upload / JSON + Media
@@ -19,8 +19,8 @@ AquaGuard AI is a modular computer vision system for detecting and analyzing flo
 │  • GET  /                             • GET /api/v1/health                │
 │  • GET  /api/v1/model-info            • GET /api/v1/samples               │
 │  • GET  /api/v1/samples/{id}/preview  • POST /api/v1/predict/image        │
-│  • POST /api/v1/predict/video         • Static /media & /static           │
-│  • Input validation (HTTP 400 on bad format/thresholds) & upload cleanup │
+│  • POST /api/v1/predict/video         • GET  /api/v1/video/sessions/{id}/*│
+│  • Static /media & /static            • Input validation & upload cleanup │
 └───────────────────┬─────────────────────────────────┬─────────────────────┘
                     │                                 │
 ┌───────────────────▼───────────────┐   ┌─────────────▼─────────────────────┐
@@ -57,8 +57,9 @@ AquaGuard AI is a modular computer vision system for detecting and analyzing flo
 ### 2.3 Video Inference & Tracking Flow (`POST /api/v1/predict/video`)
 1. FastAPI validates video format (`.mp4`, `.avi`, `.mov`, `.mkv`), thresholds, and selected checkpoint (`baseline`, `experiment_b`, or `grouped_yolov8n`).
 2. `ml_pipeline/video_inference.process_video()` reads frames sequentially with OpenCV `cv2.VideoCapture`, runs `PlasticDetector` per frame, and (when `enable_tracking=True`) associates detections via `ml_pipeline/tracker.PlasticByteTracker` (configured from `ml_pipeline/trackers/bytetrack.yaml`).
-3. Annotated frames (`ID #<n> | plastic <conf>`) are encoded as browser-compatible H.264 MP4 with `moov` `+faststart` metadata (`relocate_moov_faststart()`), returning both frame-level counts and per-track statistics (`track_statistics`, `total_unique_objects`, `size_distribution`).
-4. Corrupted or unopenable uploaded videos raise `OSError`/`ValueError` and return HTTP `400`, with temporary `upload_*` inputs cleaned up in `finally:`.
+3. Annotated frames (`ID #<n> | plastic <conf>`) are encoded as browser-compatible H.264 MP4 with `moov` `+faststart` metadata (`relocate_moov_faststart()`), returning both frame-level counts and per-track statistics (`track_statistics`, `total_unique_objects`, `size_distribution`, `frame_timeline`).
+4. `ml_pipeline/analytics_export.py` stores sanitized video-session telemetry (`VideoSessionStore`) keyed by `session_id` (stripping filesystem paths) and powers session analytics charts plus CSV, JSON, and self-contained HTML report downloads (`GET /api/v1/video/sessions/{session_id}/...`).
+5. Corrupted or unopenable uploaded videos raise `OSError`/`ValueError` and return HTTP `400`, with temporary `upload_*` inputs cleaned up in `finally:`.
 
 ### 2.4 Data Artifacts & Split Provenance
 - `artifacts/yolo_dataset/`: Original TrashCan-derived YOLO split (`1,412` train / `341` val images, `374` val instances). Both `baseline` and `experiment_b` were trained on this split.

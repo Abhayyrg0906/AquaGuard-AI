@@ -322,6 +322,7 @@ def process_video(
     tracker_name = "none"
     sum_tracking_time_ms = 0.0
     fallback_size_counts: Dict[str, int] = {"small": 0, "medium": 0, "large": 0}
+    fallback_timeline: List[Dict[str, Any]] = []
     if enable_tracking:
         from ml_pipeline.tracker import PlasticByteTracker
         tracker = PlasticByteTracker(
@@ -363,10 +364,19 @@ def process_video(
                 sum_tracking_time_ms += (time.perf_counter() - trk_t0) * 1000.0
             else:
                 items_to_draw = raw_detections
+                timestamp_s = (frame_count - 1) / fps
                 for det in items_to_draw:
                     cat = det.get("size_category")
                     if cat in fallback_size_counts:
                         fallback_size_counts[cat] += 1
+                fallback_timeline.append(
+                    {
+                        "frame": int(frame_count),
+                        "timestamp_s": float(round(timestamp_s, 3)),
+                        "detections": len(raw_detections),
+                        "active_tracks": 0,
+                    }
+                )
             
             # Annotate cleanly without overcrowding
             for det in items_to_draw:
@@ -451,6 +461,7 @@ def process_video(
             "size_distribution": fallback_size_counts,
             "unique_size_distribution": {"small": 0, "medium": 0, "large": 0},
             "track_statistics": [],
+            "frame_timeline": fallback_timeline,
         }
 
     metrics = {
@@ -463,6 +474,12 @@ def process_video(
         "processing_fps": float(round(frame_count / total_time, 2)) if total_time > 0 else 0.0,
         "output_path": str(o_path.resolve()).replace("\\", "/"),
         "video_codec": "h264",
+        "video_metadata": {
+            "width": int(width),
+            "height": int(height),
+            "source_fps": float(round(fps, 2)),
+            "duration_s": float(round(frame_count / fps, 2)) if frame_count > 0 and fps > 0 else 0.0,
+        },
         **tracking_summary,
     }
     

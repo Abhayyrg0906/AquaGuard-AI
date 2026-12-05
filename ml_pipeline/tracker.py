@@ -300,6 +300,7 @@ class PlasticByteTracker:
         self.lost_tracks: List[Tracklet] = []
         self.removed_tracks: List[Tracklet] = []
         self.frame_observations: List[Dict[str, Any]] = []
+        self.frame_timeline: List[Dict[str, Any]] = []
         self.size_counts: Dict[str, int] = {"small": 0, "medium": 0, "large": 0}
         self.total_frame_detections: int = 0
         self.peak_concurrent_tracks: int = 0
@@ -499,6 +500,14 @@ class PlasticByteTracker:
 
         frame_outputs.sort(key=lambda item: item["track_id"])
         self.frame_observations.extend(frame_outputs)
+        self.frame_timeline.append(
+            {
+                "frame": int(frame_number),
+                "timestamp_s": float(round(ts, 3)),
+                "detections": len(norm_dets),
+                "active_tracks": int(self.last_active_tracks),
+            }
+        )
         return frame_outputs
 
     def get_summary(self, frames_processed: int, fps: float) -> Dict[str, Any]:
@@ -532,5 +541,6 @@ class PlasticByteTracker:
             "size_distribution": dict(self.size_counts),
             "unique_size_distribution": unique_size_counts,
             "track_statistics": track_stats,
+            "frame_timeline": list(self.frame_timeline),
             "frames_evaluated": int(frames_processed),
         }

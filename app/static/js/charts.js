@@ -504,10 +504,309 @@ window.AquaCharts = (() => {
         }
     }
 
+    function renderEmptyChartState(wrap, message) {
+        if (!wrap) return;
+        const t = getThemeTokens();
+        wrap.innerHTML = `<div class="chart-empty-state" style="color:${t.textMuted};padding:28px 14px;text-align:center;font-size:0.84rem;">${escapeHtml(message)}</div>`;
+    }
+
+    // -------------------------------------------------------------------------
+    // Video Chart 1: Detections & Active Tracks Over Time
+    // -------------------------------------------------------------------------
+    function renderVideoTimelineChart(containerId, legendId, timeline) {
+        const wrap = document.getElementById(containerId);
+        const legendEl = document.getElementById(legendId);
+        if (!wrap) return;
+
+        if (!Array.isArray(timeline) || timeline.length === 0) {
+            if (legendEl) legendEl.innerHTML = '';
+            renderEmptyChartState(wrap, 'No frame-level timeline data available for this video session.');
+            return;
+        }
+
+        const t = getThemeTokens();
+        const maxY = Math.max(1, ...timeline.map(pt => Math.max(Number(pt.detections || 0), Number(pt.active_tracks || 0))));
+        const W = 540;
+        const H = 240;
+        const pad = { top: 18, right: 18, bottom: 38, left: 46 };
+        const plotW = W - pad.left - pad.right;
+        const plotH = H - pad.top - pad.bottom;
+
+        const svg = el('svg', { viewBox: `0 0 ${W} ${H}` });
+        const tickSteps = 4;
+        for (let i = 0; i <= tickSteps; i += 1) {
+            const val = Math.round((maxY * i) / tickSteps);
+            const y = pad.top + plotH * (1 - val / maxY);
+            svg.appendChild(el('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: t.gridLine, 'stroke-width': 1 }));
+            svg.appendChild(el('text', {
+                x: pad.left - 8,
+                y: y + 4,
+                'text-anchor': 'end',
+                fill: t.textMuted,
+                'font-size': 10.5,
+                'font-family': 'var(--font-mono)',
+            }, String(val)));
+        }
+
+        const xForIdx = idx => (timeline.length === 1 ? pad.left + plotW / 2 : pad.left + (idx / (timeline.length - 1)) * plotW);
+        const yForVal = val => pad.top + plotH * (1 - Number(val || 0) / maxY);
+
+        const series = [
+            { name: 'Frame Detections', key: 'detections', color: t.accentSecondary, dashed: '4 3' },
+            { name: 'Active Tracks', key: 'active_tracks', color: t.accentPrimary, dashed: null },
+        ];
+
+        series.forEach(s => {
+            if (timeline.length > 1) {
+                const pts = timeline.map((pt, idx) => `${xForIdx(idx).toFixed(1)},${yForVal(pt[s.key]).toFixed(1)}`).join(' ');
+                const polyAttrs = {
+                    fill: 'none',
+                    stroke: s.color,
+                    'stroke-width': 2.2,
+                    'stroke-linecap': 'round',
+                    'stroke-linejoin': 'round',
+                    points: pts,
+                };
+                if (s.dashed) polyAttrs['stroke-dasharray'] = s.dashed;
+                svg.appendChild(el('polyline', polyAttrs));
+            }
+            timeline.forEach((pt, idx) => {
+                const dot = el('circle', {
+                    cx: xForIdx(idx).toFixed(1),
+                    cy: yForVal(pt[s.key]).toFixed(1),
+                    r: timeline.length > 45 ? 2.5 : 3.6,
+                    fill: s.color,
+                    stroke: t.cardBg,
+                    'stroke-width': 1.2,
+                    style: 'cursor:pointer;',
+                });
+                dot.addEventListener('mousemove', evt => showTooltip(evt, `Frame ${pt.frame} (${pt.timestamp_s ?? 0}s)`, [
+                    { label: 'Frame Detections', value: String(pt.detections ?? 0), color: t.accentSecondary },
+                    { label: 'Active Tracks', value: String(pt.active_tracks ?? 0), color: t.accentPrimary },
+                ]));
+                dot.addEventListener('mouseleave', hideTooltip);
+                svg.appendChild(dot);
+            });
+        });
+
+        const firstFrame = timeline[0].frame;
+        const midFrame = timeline[Math.floor((timeline.length - 1) / 2)].frame;
+        const lastFrame = timeline[timeline.length - 1].frame;
+        const xMarks = timeline.length === 1
+            ? [{ x: pad.left + plotW / 2, label: `F${firstFrame}` }]
+            : [
+                { x: pad.left, label: `F${firstFrame}` },
+                { x: pad.left + plotW / 2, label: `F${midFrame}` },
+                { x: W - pad.right, label: `F${lastFrame}` },
+            ];
+        xMarks.forEach(m => {
+            svg.appendChild(el('text', {
+                x: m.x,
+                y: H - 10,
+                'text-anchor': 'middle',
+                fill: t.textMuted,
+                'font-size': 10.5,
+                'font-family': 'var(--font-mono)',
+            }, m.label));
+        });
+
+        wrap.innerHTML = '';
+        wrap.appendChild(svg);
+        if (legendEl) {
+            legendEl.innerHTML = `
+                <span class="legend-item"><span class="legend-swatch" style="background:${t.accentSecondary}"></span>Frame Detections</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:${t.accentPrimary}"></span>Active Tracks</span>
+            `;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Video Chart 2: Object Size Distribution (Frame Detections vs Unique Tracks)
+    // -------------------------------------------------------------------------
+    function renderVideoSizeChart(containerId, legendId, sizeDist, uniqueSizeDist) {
+        const wrap = document.getElementById(containerId);
+        const legendEl = document.getElementById(legendId);
+        if (!wrap) return;
+
+        const sd = sizeDist || { small: 0, medium: 0, large: 0 };
+        const ud = uniqueSizeDist || { small: 0, medium: 0, large: 0 };
+        const total = (sd.small || 0) + (sd.medium || 0) + (sd.large || 0) + (ud.small || 0) + (ud.medium || 0) + (ud.large || 0);
+        if (total === 0) {
+            if (legendEl) legendEl.innerHTML = '';
+            renderEmptyChartState(wrap, 'No objects detected to populate size distribution.');
+            return;
+        }
+
+        const t = getThemeTokens();
+        const cats = [
+            { label: 'Small (<1%)', dets: sd.small || 0, uniq: ud.small || 0 },
+            { label: 'Medium (1–5%)', dets: sd.medium || 0, uniq: ud.medium || 0 },
+            { label: 'Large (>5%)', dets: sd.large || 0, uniq: ud.large || 0 },
+        ];
+        const maxVal = Math.max(1, ...cats.flatMap(c => [c.dets, c.uniq]));
+        const W = 540;
+        const H = 240;
+        const pad = { top: 20, right: 16, bottom: 38, left: 46 };
+        const plotW = W - pad.left - pad.right;
+        const plotH = H - pad.top - pad.bottom;
+
+        const svg = el('svg', { viewBox: `0 0 ${W} ${H}` });
+        for (let i = 0; i <= 4; i += 1) {
+            const val = Math.round((maxVal * i) / 4);
+            const y = pad.top + plotH * (1 - val / maxVal);
+            svg.appendChild(el('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: t.gridLine, 'stroke-width': 1 }));
+            svg.appendChild(el('text', {
+                x: pad.left - 8,
+                y: y + 4,
+                'text-anchor': 'end',
+                fill: t.textMuted,
+                'font-size': 10.5,
+                'font-family': 'var(--font-mono)',
+            }, String(val)));
+        }
+
+        const groupW = plotW / cats.length;
+        const barW = Math.min(36, groupW * 0.28);
+        const gap = 8;
+
+        cats.forEach((cat, idx) => {
+            const cx = pad.left + groupW * idx + groupW / 2;
+            const dH = cat.dets > 0 ? Math.max(3, (cat.dets / maxVal) * plotH) : 0;
+            const uH = cat.uniq > 0 ? Math.max(3, (cat.uniq / maxVal) * plotH) : 0;
+            const dx = cx - barW - gap / 2;
+            const ux = cx + gap / 2;
+            const dy = pad.top + plotH - dH;
+            const uy = pad.top + plotH - uH;
+
+            const rows = [
+                { label: 'Frame Detections', value: String(cat.dets), color: t.accentSecondary },
+                { label: 'Unique Tracked Objects', value: String(cat.uniq), color: t.accentPrimary },
+            ];
+            [
+                { x: dx, y: dy, h: dH, val: cat.dets, color: t.accentSecondary },
+                { x: ux, y: uy, h: uH, val: cat.uniq, color: t.accentPrimary },
+            ].forEach(b => {
+                if (b.h > 0) {
+                    const r = el('rect', { x: b.x, y: b.y, width: barW, height: b.h, rx: 4, fill: b.color, style: 'cursor:pointer;' });
+                    r.addEventListener('mousemove', evt => showTooltip(evt, cat.label, rows));
+                    r.addEventListener('mouseleave', hideTooltip);
+                    svg.appendChild(r);
+                }
+                svg.appendChild(el('text', {
+                    x: b.x + barW / 2,
+                    y: b.y - 5,
+                    'text-anchor': 'middle',
+                    fill: b.color,
+                    'font-size': 10,
+                    'font-weight': 700,
+                    'font-family': 'var(--font-mono)',
+                }, String(b.val)));
+            });
+            svg.appendChild(el('text', {
+                x: cx,
+                y: H - 11,
+                'text-anchor': 'middle',
+                fill: t.textSecondary,
+                'font-size': 11,
+                'font-weight': 600,
+            }, cat.label));
+        });
+
+        wrap.innerHTML = '';
+        wrap.appendChild(svg);
+        if (legendEl) {
+            legendEl.innerHTML = `
+                <span class="legend-item"><span class="legend-swatch" style="background:${t.accentSecondary}"></span>Frame Detections</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:${t.accentPrimary}"></span>Unique Tracked Objects</span>
+            `;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Video Charts 3 & 4: Reusable Histogram (Durations & Confidences)
+    // -------------------------------------------------------------------------
+    function renderVideoHistogramChart(containerId, buckets, metricLabel = 'Tracks', colorKey = 'accentPrimary') {
+        const wrap = document.getElementById(containerId);
+        if (!wrap) return;
+
+        const total = Array.isArray(buckets) ? buckets.reduce((acc, b) => acc + Number(b.count || 0), 0) : 0;
+        if (total === 0) {
+            renderEmptyChartState(wrap, `No ${metricLabel.toLowerCase()} recorded for this session.`);
+            return;
+        }
+
+        const t = getThemeTokens();
+        const barColor = t[colorKey] || t.accentPrimary;
+        const maxVal = Math.max(1, ...buckets.map(b => Number(b.count || 0)));
+        const W = 540;
+        const H = 225;
+        const pad = { top: 20, right: 16, bottom: 38, left: 46 };
+        const plotW = W - pad.left - pad.right;
+        const plotH = H - pad.top - pad.bottom;
+
+        const svg = el('svg', { viewBox: `0 0 ${W} ${H}` });
+        for (let i = 0; i <= 4; i += 1) {
+            const val = Math.round((maxVal * i) / 4);
+            const y = pad.top + plotH * (1 - val / maxVal);
+            svg.appendChild(el('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: t.gridLine, 'stroke-width': 1 }));
+            svg.appendChild(el('text', {
+                x: pad.left - 8,
+                y: y + 4,
+                'text-anchor': 'end',
+                fill: t.textMuted,
+                'font-size': 10.5,
+                'font-family': 'var(--font-mono)',
+            }, String(val)));
+        }
+
+        const groupW = plotW / buckets.length;
+        const barW = Math.min(48, groupW * 0.5);
+
+        buckets.forEach((b, idx) => {
+            const val = Number(b.count || 0);
+            const cx = pad.left + groupW * idx + groupW / 2;
+            const bx = cx - barW / 2;
+            const bh = val > 0 ? Math.max(3, (val / maxVal) * plotH) : 0;
+            const by = pad.top + plotH - bh;
+
+            if (bh > 0) {
+                const rect = el('rect', { x: bx, y: by, width: barW, height: bh, rx: 4, fill: barColor, style: 'cursor:pointer;' });
+                rect.addEventListener('mousemove', evt => showTooltip(evt, String(b.label), [
+                    { label: metricLabel, value: String(val), color: barColor },
+                ]));
+                rect.addEventListener('mouseleave', hideTooltip);
+                svg.appendChild(rect);
+            }
+            svg.appendChild(el('text', {
+                x: cx,
+                y: by - 5,
+                'text-anchor': 'middle',
+                fill: barColor,
+                'font-size': 10.5,
+                'font-weight': 700,
+                'font-family': 'var(--font-mono)',
+            }, String(val)));
+            svg.appendChild(el('text', {
+                x: cx,
+                y: H - 11,
+                'text-anchor': 'middle',
+                fill: t.textSecondary,
+                'font-size': 10.5,
+                'font-weight': 600,
+            }, String(b.label)));
+        });
+
+        wrap.innerHTML = '';
+        wrap.appendChild(svg);
+    }
+
     return {
         renderModelComparisonChart,
         renderThresholdCalibrationChart,
         renderRuntimeBenchmarkChart,
+        renderVideoTimelineChart,
+        renderVideoSizeChart,
+        renderVideoHistogramChart,
         hideTooltip,
     };
 })();

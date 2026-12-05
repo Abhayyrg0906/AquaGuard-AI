@@ -10,12 +10,13 @@ import sys
 import time
 import uuid
 import shutil
+import json
 import logging
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -107,6 +108,12 @@ if PREDICTIONS_DIR.exists():
     app.mount("/media", StaticFiles(directory=str(PREDICTIONS_DIR)), name="media")
 
 
+from ml_pipeline.analytics_export import (
+    SESSION_STORE,
+    generate_html_report,
+    generate_session_json,
+    generate_tracks_csv,
+)
 from ml_pipeline.config import (
     DEFAULT_MODEL_KEY,
     configure_environment,
@@ -163,6 +170,10 @@ class ActiveVideoPredictionResponse(VideoPredictionResponse):
     size_distribution: Dict[str, int] = {"small": 0, "medium": 0, "large": 0}
     unique_size_distribution: Dict[str, int] = {"small": 0, "medium": 0, "large": 0}
     track_statistics: List[Dict[str, Any]] = []
+    session_id: Optional[str] = None
+    video_metadata: Optional[Dict[str, Any]] = None
+    frame_timeline: List[Dict[str, Any]] = []
+    video_analytics: Optional[Dict[str, Any]] = None
 
 
 def _identify_model_meta(resolved_path: Path) -> Dict[str, Any]:
@@ -697,6 +708,36 @@ async def predict_video(
         else:
             message = "Video processing completed with 0 frames processed."
 
+        saved_session = SESSION_STORE.save_session(
+            {
+                "source": source_name,
+                "model_key": resolved_meta.get("key"),
+                "model_label": resolved_meta.get("label"),
+                "confidence_threshold": eff_conf,
+                "iou_threshold": eff_iou,
+                "video_codec": metrics.get("video_codec"),
+                "video_metadata": metrics.get("video_metadata"),
+                "tracking_enabled": tracking_on,
+                "tracker_name": metrics.get("tracker_name", "bytetrack" if tracking_on else "none"),
+                "frames_processed": frames_processed,
+                "total_frame_detections": metrics.get("total_frame_detections", total_detections),
+                "total_unique_objects": total_unique,
+                "active_tracks": metrics.get("active_tracks", 0),
+                "peak_concurrent_tracks": metrics.get("peak_concurrent_tracks", metrics.get("active_tracks", 0)),
+                "average_track_duration_s": metrics.get("average_track_duration_s", 0.0),
+                "processing_fps": metrics.get("processing_fps", 0.0),
+                "average_inference_time_ms": metrics.get("average_inference_time_ms", 0.0),
+                "average_processing_time_ms": metrics.get("average_processing_time_ms", 0.0),
+                "average_tracking_time_ms": metrics.get("average_tracking_time_ms", 0.0),
+                "total_processing_time_s": metrics.get("total_processing_time_s", 0.0),
+                "size_distribution": metrics.get("size_distribution", {"small": 0, "medium": 0, "large": 0}),
+                "unique_size_distribution": metrics.get("unique_size_distribution", {"small": 0, "medium": 0, "large": 0}),
+                "track_statistics": metrics.get("track_statistics", []),
+                "frame_timeline": metrics.get("frame_timeline", []),
+                "output_video_url": output_video_url,
+            }
+        )
+
         return ActiveVideoPredictionResponse(
             status="success",
             frames_processed=frames_processed,
@@ -714,16 +755,20 @@ async def predict_video(
             iou_threshold=eff_iou,
             video_codec=metrics.get("video_codec"),
             tracking_enabled=tracking_on,
-            tracker_name=metrics.get("tracker_name", "bytetrack" if tracking_on else "none"),
+            tracker_name=saved_session["tracker_name"],
             total_unique_objects=total_unique,
-            total_frame_detections=metrics.get("total_frame_detections", total_detections),
-            active_tracks=metrics.get("active_tracks", 0),
-            peak_concurrent_tracks=metrics.get("peak_concurrent_tracks", metrics.get("active_tracks", 0)),
-            average_track_duration_s=metrics.get("average_track_duration_s", 0.0),
-            average_tracking_time_ms=metrics.get("average_tracking_time_ms", 0.0),
-            size_distribution=metrics.get("size_distribution", {"small": 0, "medium": 0, "large": 0}),
-            unique_size_distribution=metrics.get("unique_size_distribution", {"small": 0, "medium": 0, "large": 0}),
-            track_statistics=metrics.get("track_statistics", []),
+            total_frame_detections=saved_session["total_frame_detections"],
+            active_tracks=saved_session["active_tracks"],
+            peak_concurrent_tracks=saved_session["peak_concurrent_tracks"],
+            average_track_duration_s=saved_session["average_track_duration_s"],
+            average_tracking_time_ms=saved_session["average_tracking_time_ms"],
+            size_distribution=saved_session["size_distribution"],
+            unique_size_distribution=saved_session["unique_size_distribution"],
+            track_statistics=saved_session["track_statistics"],
+            session_id=saved_session["session_id"],
+            video_metadata=saved_session["video_metadata"],
+            frame_timeline=saved_session["frame_timeline"],
+            video_analytics=saved_session["analytics"],
         )
 
     except HTTPException:
@@ -736,6 +781,62 @@ async def predict_video(
     finally:
         if temp_input_path is not None and temp_input_path.exists():
             temp_input_path.unlink(missing_ok=True)
+
+
+def _resolve_video_session(session_id: str) -> Dict[str, Any]:
+    """Resolves a stored video session cleanly with HTTP 400/404 validation."""
+    try:
+        return SESSION_STORE.get_session(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/api/v1/video/sessions/{session_id}/analytics")
+async def get_video_session_analytics(session_id: str):
+    """Returns sanitized analytics and tracking summary JSON for a completed video session."""
+    session = _resolve_video_session(session_id)
+    return JSONResponse(content=generate_session_json(session))
+
+
+@app.get("/api/v1/video/sessions/{session_id}/export/csv")
+async def export_video_tracks_csv(session_id: str):
+    """Downloads per-track statistics as an RFC-4180 CSV file."""
+    session = _resolve_video_session(session_id)
+    csv_body = generate_tracks_csv(session)
+    filename = f"aquaguard_tracks_{session['session_id']}.csv"
+    return Response(
+        content=csv_body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/v1/video/sessions/{session_id}/export/json")
+async def export_video_session_json(session_id: str):
+    """Downloads structured session analytics and tracking metadata as JSON."""
+    session = _resolve_video_session(session_id)
+    payload = generate_session_json(session)
+    filename = f"aquaguard_analytics_{session['session_id']}.json"
+    return Response(
+        content=json.dumps(payload, indent=2),
+        media_type="application/json; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/v1/video/sessions/{session_id}/report")
+async def download_video_session_report(session_id: str):
+    """Downloads a self-contained HTML research summary report for the video session."""
+    session = _resolve_video_session(session_id)
+    html_report = generate_html_report(session)
+    filename = f"aquaguard_report_{session['session_id']}.html"
+    return HTMLResponse(
+        content=html_report,
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 if __name__ == "__main__":

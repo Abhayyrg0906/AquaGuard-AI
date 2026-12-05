@@ -6,7 +6,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)
 ![YOLOv8n](https://img.shields.io/badge/YOLOv8n-Ultralytics-111F68)
 ![OpenCV](https://img.shields.io/badge/OpenCV-4.11-5C3EE8?logo=opencv&logoColor=white)
-![Pytest](https://img.shields.io/badge/Pytest-165%20Passing-48B985)
+![Pytest](https://img.shields.io/badge/Pytest-172%20Passing-48B985)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
 AquaGuard AI is an end-to-end computer vision system for detecting floating plastic debris in aquatic environments across images and video streams. It pairs **YOLOv8n** object detection with configurable checkpoint selection, optional post-detection classical ROI segmentation (Otsu + morphology), browser-compatible H.264 video rendering, and a dual-theme (**Dark / Light**) FastAPI research dashboard with Module 4 validation analytics.
@@ -65,7 +65,7 @@ The screenshot directory [`docs/assets/screenshots/`](docs/assets/screenshots/RE
 
 - **Underwater Plastic Waste Detection:** Single-class YOLOv8n detector tuned on aquatic debris imagery with relative-area geometric sizing (`small`, `medium`, `large`).
 - **Image Inference:** Drag-and-drop image upload or sample selection with instant input preview, annotated bounding boxes, confidence scores, and structured object tables.
-- **Video Analysis & ByteTrack Object Tracking:** Sequential OpenCV frame detection paired with two-stage **ByteTrack** Kalman/IoU tracking (`ml_pipeline/tracker.py`) for unique debris counting, per-track duration statistics, object size distribution, and browser-compatible H.264 (`avc1`) `+faststart` MP4 streaming.
+- **Video Analysis, ByteTrack Tracking & Exportable Reports:** Sequential OpenCV frame detection paired with two-stage **ByteTrack** (`ml_pipeline/tracker.py`) for unique debris counting, per-track telemetry charts, browser-compatible H.264 (`avc1`) `+faststart` MP4 streaming, and downloadable CSV, JSON, and HTML research reports (`ml_pipeline/analytics_export.py`).
 - **Multi-Checkpoint Selection:** Synchronized model selector across Image, Video, and Analytics tabs (`baseline` default, optional `experiment_b`, and zero-leakage `grouped_yolov8n`).
 - **CLAHE & Image Preprocessing:** Optional LAB-space CLAHE luminance enhancement, median denoising, sharpening, brightness/contrast tuning, and aspect-preserving letterboxing (`ml_pipeline/preprocessing.py`).
 - **Otsu Segmentation & Contour Extraction:** Optional post-detection ROI binary mask generation using Gaussian smoothing, Otsu thresholding, elliptical morphological opening/closing, contour extraction, and geometric/color feature extraction (`ml_pipeline/segmentation.py`, `ml_pipeline/features.py`).
@@ -236,7 +236,11 @@ python -m ml_pipeline.video_inference --model artifacts/training/baseline-10ep/w
 | `GET /api/v1/samples` | Lists curated sample image and video assets | — |
 | `GET /api/v1/samples/{sample_id}/preview` | Serves curated sample image/video preview for the dashboard | `sample_id` path param |
 | `POST /api/v1/predict/image` | Runs detection (+ optional Module 2 ROI segmentation) and cleans temporary uploads | `file` or `sample_id`/`sample_path`, `model_key`, `confidence` (`0.25`), `iou` (`0.45`), `enable_segmentation` (`true`) |
-| `POST /api/v1/predict/video` | Runs frame-by-frame detection + ByteTrack object tracking, writes H.264 faststart MP4 to `/media/`, returns unique counts & per-track table | `file` or `sample_id`/`sample_path`, `model_key`, `confidence` (`0.25`), `iou` (`0.45`), `enable_tracking` (`true`) |
+| `POST /api/v1/predict/video` | Runs frame-by-frame detection + ByteTrack tracking, stores session telemetry, writes H.264 MP4 to `/media/` | `file` or `sample_id`/`sample_path`, `model_key`, `confidence` (`0.25`), `iou` (`0.45`), `enable_tracking` (`true`) |
+| `GET /api/v1/video/sessions/{session_id}/analytics` | Returns sanitized video-session analytics & histograms JSON | `session_id` path param |
+| `GET /api/v1/video/sessions/{session_id}/export/csv` | Downloads per-track telemetry CSV (`aquaguard_tracks_<id>.csv`) | `session_id` path param |
+| `GET /api/v1/video/sessions/{session_id}/export/json` | Downloads sanitized video-session summary & timeline JSON | `session_id` path param |
+| `GET /api/v1/video/sessions/{session_id}/report` | Downloads self-contained printable HTML research report | `session_id` path param |
 
 ### Example Requests
 
@@ -283,6 +287,7 @@ AquaGuard-AI/
 │   ├── video_inference.py             # Sequential video inference + H.264 faststart writer
 │   ├── tracker.py                     # Session-isolated ByteTrack Kalman + Jonker-Volgenant tracker
 │   ├── trackers/bytetrack.yaml        # Default ByteTrack configuration parameters
+│   ├── analytics_export.py            # Sanitized session store, CSV/JSON/HTML exporters
 │   ├── segmentation.py                # Post-detection Otsu & morphological ROI masks
 │   ├── features.py                    # Geometric & RGB/HSV contour feature extraction
 │   ├── train.py / evaluate.py         # YOLOv8n training & validation scripts
@@ -310,7 +315,7 @@ node --check app/static/js/app.js
 node --check app/static/js/charts.js
 ```
 
-- **Latest Verified Automated Result:** **165 passed, 0 failed**, with one non-blocking `StarletteDeprecationWarning` from `fastapi.testclient` *(including 7 Phase 2 ByteTrack tracking tests in `tests/test_tracking.py`)*.
+- **Latest Verified Automated Result:** **172 passed, 0 failed**, with one non-blocking `StarletteDeprecationWarning` from `fastapi.testclient` *(including 7 Phase 3 analytics & exportable report tests in `tests/test_analytics_export.py`)*.
 - **Frontend JS Syntax:** Passed (`exit 0`) for both `app/static/js/app.js` and `app/static/js/charts.js`.
 - **Browser Automation Status:** Automated Chrome DevTools testing was not completed because `DevToolsActivePort` was unavailable on the host; interactive browser confirmation should be performed manually at `http://127.0.0.1:8000/`.
 
@@ -338,6 +343,7 @@ node --check app/static/js/charts.js
 - [Phase 4 Model Integration & Grouped Split](docs/phase4_model_integration.md)
 - [Phase 1 (Retraining) Video-Grouped YOLOv8n Report](docs/phase1_grouped_training.md)
 - [Phase 2 Video Object Tracking (ByteTrack)](docs/phase2_video_object_tracking.md)
+- [Phase 3 Advanced Analytics & Exportable Reports](docs/phase3_advanced_analytics.md)
 - [Phase 5 Dashboard & Deployment Guide](docs/phase5_dashboard_deployment.md)
 - [Phase 6 Final Validation Report](docs/phase6_final_validation.md)
 - [UI/UX Redesign & Module 4 Analytics](docs/ui_ux_redesign.md)
