@@ -7,10 +7,10 @@ AquaGuard AI is a modular computer vision system for detecting and analyzing flo
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
 │                 Browser Research Dashboard (HTML/CSS/JS)                  │
-│  • Synchronized Model Selector (Baseline vs Experiment B)                 │
+│  • Synchronized Model Selector (Baseline, Experiment B, Grouped YOLOv8n)   │
 │  • Image Detection + Input Preview + Confidence / NMS IoU Sliders         │
 │  • Module 2 Otsu Segmentation Masks & Geometric/Color Features            │
-│  • Video Stream Analysis & HTML5 Annotated Playback                       │
+│  • Video Analysis + ByteTrack Unique Object Counting & H.264 Playback     │
 │  • Session Prediction History (localStorage) & Model Metrics Comparison   │
 └────────────────────────────────────▲──────────────────────────────────────┘
                                      │ HTTP / Multipart Upload / JSON + Media
@@ -44,6 +44,7 @@ AquaGuard AI is a modular computer vision system for detecting and analyzing flo
 - Defines `MODEL_REGISTRY`:
   - `baseline` (default): `artifacts/training/baseline-10ep/weights/best.pt`
   - `experiment_b` (optional): `artifacts/training/experiments/experiment-B-30ep/weights/best.pt`
+  - `grouped_yolov8n` (optional): `artifacts/training/experiments/grouped-split-yolov8n/weights/best.pt`
 - Validates checkpoint existence, non-empty size, optional PyTorch readability (`verify_load=True`), and threshold bounds (`(0.0, 1.0]`).
 
 ### 2.2 Image Inference Flow (`POST /api/v1/predict/image`)
@@ -53,10 +54,11 @@ AquaGuard AI is a modular computer vision system for detecting and analyzing flo
 4. `PlasticDetector.annotate()` runs YOLOv8n prediction, computes relative box area (`small` `< 1%`, `medium` `1–5%`, `large` `> 5%`), and renders annotated output (`annotated_<id>.jpg`) served via `/media/`.
 5. When `enable_segmentation=true` and at least one detection is found, `ml_pipeline/segmentation.segment_detections()` extracts each bounding-box ROI, applies Otsu thresholding + morphological filtering, saves binary masks to `artifacts/predictions/web/segmentation/`, and extracts geometric/color descriptors (`ml_pipeline/features.py`).
 
-### 2.3 Video Inference Flow (`POST /api/v1/predict/video`)
-1. FastAPI validates video format (`.mp4`, `.avi`, `.mov`, `.mkv`), thresholds, and selected checkpoint.
-2. `ml_pipeline/video_inference.process_video()` reads frames sequentially with OpenCV `cv2.VideoCapture`, runs `PlasticDetector` per frame, renders annotated frames via `cv2.VideoWriter`, and computes cumulative detections, mean inference latency, and overall FPS.
-3. Corrupted or unopenable uploaded videos raise `OSError`/`ValueError` and return HTTP `400`, with temporary `upload_*` inputs cleaned up in `finally:`.
+### 2.3 Video Inference & Tracking Flow (`POST /api/v1/predict/video`)
+1. FastAPI validates video format (`.mp4`, `.avi`, `.mov`, `.mkv`), thresholds, and selected checkpoint (`baseline`, `experiment_b`, or `grouped_yolov8n`).
+2. `ml_pipeline/video_inference.process_video()` reads frames sequentially with OpenCV `cv2.VideoCapture`, runs `PlasticDetector` per frame, and (when `enable_tracking=True`) associates detections via `ml_pipeline/tracker.PlasticByteTracker` (configured from `ml_pipeline/trackers/bytetrack.yaml`).
+3. Annotated frames (`ID #<n> | plastic <conf>`) are encoded as browser-compatible H.264 MP4 with `moov` `+faststart` metadata (`relocate_moov_faststart()`), returning both frame-level counts and per-track statistics (`track_statistics`, `total_unique_objects`, `size_distribution`).
+4. Corrupted or unopenable uploaded videos raise `OSError`/`ValueError` and return HTTP `400`, with temporary `upload_*` inputs cleaned up in `finally:`.
 
 ### 2.4 Data Artifacts & Split Provenance
 - `artifacts/yolo_dataset/`: Original TrashCan-derived YOLO split (`1,412` train / `341` val images, `374` val instances). Both `baseline` and `experiment_b` were trained on this split.

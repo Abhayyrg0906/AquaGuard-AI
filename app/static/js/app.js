@@ -190,6 +190,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const videoConfVal = document.getElementById('video-conf-val');
     const videoIouSlider = document.getElementById('video-iou-slider');
     const videoIouVal = document.getElementById('video-iou-val');
+    const enableVideoTrackingCheckbox = document.getElementById('enable-video-tracking-checkbox');
     const btnRunVideo = document.getElementById('btn-run-video');
     const videoSpinner = document.getElementById('video-spinner');
     const videoProcessingStatus = document.getElementById('video-processing-status');
@@ -197,13 +198,23 @@ document.addEventListener('DOMContentLoaded', () => {
     const videoOutputContainer = document.getElementById('video-output-container');
     const videoAlertBanner = document.getElementById('video-alert-banner');
     const statVideoFrames = document.getElementById('stat-video-frames');
+    const statVideoUnique = document.getElementById('stat-video-unique');
     const statVideoDetections = document.getElementById('stat-video-detections');
     const statVideoFps = document.getElementById('stat-video-fps');
+    const statVideoActiveTracks = document.getElementById('stat-video-active-tracks');
+    const statVideoAvgDuration = document.getElementById('stat-video-avg-duration');
     const statVideoLatency = document.getElementById('stat-video-latency');
+    const statVideoTracker = document.getElementById('stat-video-tracker');
     const statVideoModel = document.getElementById('stat-video-model');
     const statVideoThresholds = document.getElementById('stat-video-thresholds');
     const statVideoDuration = document.getElementById('stat-video-duration');
     const annotatedVideoPlayer = document.getElementById('annotated-video-player');
+    const videoSizeDistribution = document.getElementById('video-size-distribution');
+    const distSmallCount = document.getElementById('dist-small-count');
+    const distMediumCount = document.getElementById('dist-medium-count');
+    const distLargeCount = document.getElementById('dist-large-count');
+    const videoTrackingTableContainer = document.getElementById('video-tracking-table-container');
+    const videoTrackingTbody = document.getElementById('video-tracking-tbody');
 
     // History Tab
     const historyCountBadge = document.getElementById('history-count-badge');
@@ -1031,6 +1042,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const chosenModelKey = videoModelSelect ? videoModelSelect.value : state.selectedModelKey;
         const confVal = videoConfSlider.value;
         const iouVal = videoIouSlider.value;
+        const trackingEnabled = enableVideoTrackingCheckbox ? enableVideoTrackingCheckbox.checked : true;
 
         const formData = new FormData();
         if (state.videoFile) {
@@ -1041,6 +1053,7 @@ document.addEventListener('DOMContentLoaded', () => {
         formData.append('model_key', chosenModelKey);
         formData.append('confidence', confVal);
         formData.append('iou', iouVal);
+        formData.append('enable_tracking', trackingEnabled ? 'true' : 'false');
 
         btnRunVideo.disabled = true;
         videoSpinner.classList.remove('hidden');
@@ -1123,19 +1136,69 @@ document.addEventListener('DOMContentLoaded', () => {
         const usedKey = data.model_key || state.selectedModelKey;
         const usedConf = (data.confidence_threshold ?? parseFloat(videoConfSlider.value)).toFixed(2);
         const usedIou = (data.iou_threshold ?? parseFloat(videoIouSlider.value)).toFixed(2);
+        const trackingEnabled = data.tracking_enabled !== false;
+        const uniqueObjects = data.total_unique_objects ?? 0;
+        const activeTracks = data.active_tracks ?? 0;
+        const avgTrackDuration = Number(data.average_track_duration_s ?? 0).toFixed(2);
+        const trackerLabel = trackingEnabled
+            ? (String(data.tracker_name || 'bytetrack').toLowerCase() === 'bytetrack' ? 'ByteTrack' : String(data.tracker_name))
+            : 'Disabled';
 
         statVideoFrames.textContent = data.frames_processed;
-        statVideoDetections.textContent = data.total_detections;
+        statVideoDetections.textContent = data.total_frame_detections ?? data.total_detections;
         statVideoFps.textContent = `${data.processing_fps} FPS`;
         statVideoLatency.textContent = `${data.average_inference_time_ms} ms`;
+        if (statVideoUnique) statVideoUnique.textContent = trackingEnabled ? uniqueObjects : '—';
+        if (statVideoActiveTracks) statVideoActiveTracks.textContent = trackingEnabled ? activeTracks : '—';
+        if (statVideoAvgDuration) statVideoAvgDuration.textContent = trackingEnabled ? `${avgTrackDuration} s` : '—';
+        if (statVideoTracker) statVideoTracker.textContent = trackerLabel;
         if (statVideoModel) statVideoModel.textContent = shortModelName(usedKey);
         if (statVideoThresholds) statVideoThresholds.textContent = `conf ${usedConf} • IoU ${usedIou}`;
         if (statVideoDuration) statVideoDuration.textContent = 'Loading video metadata...';
 
-        if (data.total_detections > 0) {
+        if (data.total_detections > 0 && trackingEnabled) {
+            showBanner(
+                videoAlertBanner,
+                'success',
+                `Processed ${data.frames_processed} frames in ${data.total_processing_time_s}s using ${shortModelName(usedKey)} (${uniqueObjects} unique tracked object(s) across ${data.total_detections} frame detections).`
+            );
+        } else if (data.total_detections > 0) {
             showBanner(videoAlertBanner, 'success', `Processed ${data.frames_processed} frames in ${data.total_processing_time_s}s using ${shortModelName(usedKey)} (${data.total_detections} cumulative detections).`);
         } else {
             showBanner(videoAlertBanner, 'warning', `Processed ${data.frames_processed} frames using ${shortModelName(usedKey)} with 0 plastic detections at conf >= ${usedConf}.`);
+        }
+
+        const sizeDist = data.size_distribution || { small: 0, medium: 0, large: 0 };
+        if (videoSizeDistribution && distSmallCount && distMediumCount && distLargeCount) {
+            distSmallCount.textContent = sizeDist.small ?? 0;
+            distMediumCount.textContent = sizeDist.medium ?? 0;
+            distLargeCount.textContent = sizeDist.large ?? 0;
+            videoSizeDistribution.classList.toggle('hidden', (data.total_detections ?? 0) === 0);
+        }
+
+        const tracks = Array.isArray(data.track_statistics) ? data.track_statistics : [];
+        if (videoTrackingTableContainer && videoTrackingTbody) {
+            videoTrackingTbody.innerHTML = '';
+            if (trackingEnabled && tracks.length > 0) {
+                tracks.forEach(trk => {
+                    const tr = document.createElement('tr');
+                    const avgConfPct = ((Number(trk.average_confidence) || 0) * 100).toFixed(1);
+                    const sz = trk.size_category || 'medium';
+                    tr.innerHTML = `
+                        <td><span class="badge-track-id">ID #${escapeHtml(trk.track_id)}</span></td>
+                        <td><span class="badge-size badge-${escapeHtml(sz)}">${escapeHtml(sz)}</span></td>
+                        <td class="coord-cell">${escapeHtml(trk.first_frame)}</td>
+                        <td class="coord-cell">${escapeHtml(trk.last_frame)}</td>
+                        <td class="coord-cell"><strong>${escapeHtml(trk.frames_observed)}</strong></td>
+                        <td class="confidence-cell">${avgConfPct}%</td>
+                        <td class="coord-cell">${Number(trk.duration_s || 0).toFixed(2)} s</td>
+                    `;
+                    videoTrackingTbody.appendChild(tr);
+                });
+                videoTrackingTableContainer.classList.remove('hidden');
+            } else {
+                videoTrackingTableContainer.classList.add('hidden');
+            }
         }
 
         if (data.output_video_url && annotatedVideoPlayer) {

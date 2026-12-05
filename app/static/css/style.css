@@ -887,6 +887,37 @@ input[type="range"] {
     object-fit: contain;
 }
 
+.size-dist-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+
+.size-dist-label {
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-right: 4px;
+}
+
+.badge-track-id {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: var(--radius-xs);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 700;
+    background-color: var(--accent-primary-soft);
+    color: var(--accent-primary);
+}
+
 .detections-table-container {
     overflow-x: auto;
 }

@@ -435,6 +435,13 @@
                                 <p class="slider-hint">Controls Non-Maximum Suppression overlap threshold for filtering
                                     duplicate boxes.</p>
                             </div>
+
+                            <div class="checkbox-control">
+                                <label class="checkbox-label" for="enable-video-tracking-checkbox">
+                                    <input type="checkbox" id="enable-video-tracking-checkbox" checked>
+                                    <span>Enable ByteTrack Object Tracking &amp; Unique Counting</span>
+                                </label>
+                            </div>
                         </div>
 
                         <button type="button" class="btn-primary" id="btn-run-video">
@@ -473,20 +480,39 @@
                         <div class="output-container hidden" id="video-output-container">
                             <div class="stats-grid four-col">
                                 <div class="stat-card">
-                                    <span class="stat-label">Frames Processed</span>
-                                    <span class="stat-value" id="stat-video-frames">0</span>
+                                    <span class="stat-label">Unique Objects</span>
+                                    <span class="stat-value highlight" id="stat-video-unique">0</span>
                                 </div>
                                 <div class="stat-card">
-                                    <span class="stat-label">Total Detections</span>
-                                    <span class="stat-value highlight" id="stat-video-detections">0</span>
+                                    <span class="stat-label">Frame Detections</span>
+                                    <span class="stat-value" id="stat-video-detections">0</span>
+                                </div>
+                                <div class="stat-card">
+                                    <span class="stat-label">Frames Processed</span>
+                                    <span class="stat-value" id="stat-video-frames">0</span>
                                 </div>
                                 <div class="stat-card">
                                     <span class="stat-label">Throughput</span>
                                     <span class="stat-value" id="stat-video-fps">0 FPS</span>
                                 </div>
+                            </div>
+
+                            <div class="stats-grid four-col tracking-kpis" id="video-tracking-kpis">
+                                <div class="stat-card">
+                                    <span class="stat-label">Active Tracks</span>
+                                    <span class="stat-value" id="stat-video-active-tracks">0</span>
+                                </div>
+                                <div class="stat-card">
+                                    <span class="stat-label">Avg Duration</span>
+                                    <span class="stat-value" id="stat-video-avg-duration">0.00 s</span>
+                                </div>
                                 <div class="stat-card">
                                     <span class="stat-label">Avg Latency</span>
                                     <span class="stat-value" id="stat-video-latency">0 ms</span>
+                                </div>
+                                <div class="stat-card">
+                                    <span class="stat-label">Tracker</span>
+                                    <span class="stat-value" id="stat-video-tracker">ByteTrack</span>
                                 </div>
                             </div>
 
@@ -504,6 +530,32 @@
                                 <video id="annotated-video-player" controls playsinline preload="auto" muted>
                                     Your browser does not support HTML5 video playback.
                                 </video>
+                            </div>
+
+                            <div class="size-dist-strip hidden" id="video-size-distribution" aria-label="Object Size Distribution">
+                                <span class="size-dist-label">Detection Size Distribution:</span>
+                                <span class="badge-size badge-small">Small (&lt;1%): <strong id="dist-small-count">0</strong></span>
+                                <span class="badge-size">Medium (1–5%): <strong id="dist-medium-count">0</strong></span>
+                                <span class="badge-size badge-large">Large (&gt;5%): <strong id="dist-large-count">0</strong></span>
+                            </div>
+
+                            <div class="detections-table-container hidden" id="video-tracking-table-container">
+                                <h3>Tracked Plastic Objects</h3>
+                                <p class="table-subtitle">Assigned ByteTrack IDs represent continuous visual associations (not guaranteed ground-truth physical identity).</p>
+                                <table class="detections-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Track ID</th>
+                                            <th>Size</th>
+                                            <th>First Frame</th>
+                                            <th>Last Frame</th>
+                                            <th>Frames Tracked</th>
+                                            <th>Avg Confidence</th>
+                                            <th>Duration</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="video-tracking-tbody"></tbody>
+                                </table>
                             </div>
                         </div>
                     </div>

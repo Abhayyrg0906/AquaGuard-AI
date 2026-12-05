@@ -36,10 +36,11 @@ Open `http://127.0.0.1:8000/` (and optionally `http://127.0.0.1:8000/docs` for S
 4. Highlight detection count, latency, annotated box, table metrics, and Module 2 segmented mask card.
 5. Demonstrate threshold/error behavior: slide **Confidence Threshold** to `0.95` and run again to show graceful **zero-detection handling**.
 
-## 6. Video Detection Demonstration (Live UI — Tab 3)
-1. Switch to **Video Analysis**.
+## 6. Video Detection & Object Tracking Demonstration (Live UI — Tab 3)
+1. Switch to **Video Analysis** and confirm **Enable ByteTrack Object Tracking & Unique Counting** is checked.
 2. Select **Synthetic Water Video (`synthetic_test.mp4`, 30 frames)**.
-3. Show live CPU processing feedback banner (`aria-live`), then inspect processed stats: frames processed (`30`), cumulative detections (`30`), average latency, average FPS, active model strip, and annotated MP4 playback.
+3. Show live CPU processing feedback banner (`aria-live`), then highlight the Phase 2 tracking summary: **Unique Objects (`1`)** vs **Frame Detections (`30`)**, **Active Tracks**, **Avg Duration (`3.00 s`)**, **Tracker (`ByteTrack`)**, object size distribution chips, annotated MP4 playback with persistent `ID 1` overlays, and the per-track details table (First Frame `1`, Last Frame `30`, Frames Tracked `30`).
+4. Explain explicitly that ByteTrack IDs reflect frame-to-frame visual association rather than guaranteed physical identity.
 
 ## 7. Baseline vs Experiment B Comparison (Live UI — Tab 1, Tab 4, Tab 5)
 1. Switch the **Model Checkpoint** dropdown from **Original Baseline** (`10 epochs`) to **Experiment B** (`17/30 epochs`, stopped early on CPU).

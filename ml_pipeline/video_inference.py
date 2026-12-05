@@ -224,13 +224,31 @@ def _transcode_to_h264_ffmpeg(src_tmp: Path, dst_mp4: Path) -> None:
         raise RuntimeError(f"ffmpeg H.264 transcoding failed: {proc.stderr.strip()}")
 
 
+def _track_color(track_id: Optional[int]) -> Tuple[int, int, int]:
+    """Returns a readable deterministic BGR color per track ID for underwater footage."""
+    if track_id is None:
+        return (0, 0, 220)
+    palette = [
+        (165, 191, 67),   # Aqua teal
+        (60, 175, 245),   # Warm amber
+        (235, 165, 70),   # Sky blue
+        (115, 210, 130),  # Sea green
+        (110, 120, 240),  # Coral
+        (210, 145, 215),  # Soft violet
+        (80, 215, 225),   # Ochre gold
+    ]
+    return palette[(int(track_id) - 1) % len(palette)]
+
+
 def process_video(
     model_path: str,
     source_path: str,
     output_path: str,
     confidence: float = 0.25,
     iou: float = 0.45,
-    device: str = ""
+    device: str = "",
+    enable_tracking: bool = True,
+    tracker_config_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Reads a video sequentially, executes YOLO inference frame-by-frame,
@@ -299,7 +317,21 @@ def process_video(
     logger.info(f"Saving output to: {o_path}")
     
     start_time = time.perf_counter()
-    
+
+    tracker = None
+    tracker_name = "none"
+    sum_tracking_time_ms = 0.0
+    fallback_size_counts: Dict[str, int] = {"small": 0, "medium": 0, "large": 0}
+    if enable_tracking:
+        from ml_pipeline.tracker import PlasticByteTracker
+        tracker = PlasticByteTracker(
+            config_path=tracker_config_path,
+            min_confidence=confidence,
+            frame_width=width,
+            frame_height=height,
+        )
+        tracker_name = tracker.config.tracker_type
+
     frame_count = 0
     total_detections = 0
     sum_inference_time = 0.0
@@ -317,19 +349,54 @@ def process_video(
             # Predict
             pred_res = detector.predict(frame)
             sum_inference_time += pred_res["inference_time_ms"]
+            raw_detections = pred_res["detections"]
+
+            if tracker is not None:
+                trk_t0 = time.perf_counter()
+                timestamp_s = (frame_count - 1) / fps
+                items_to_draw = tracker.update(
+                    raw_detections,
+                    frame_number=frame_count,
+                    timestamp_s=timestamp_s,
+                    fps=fps,
+                )
+                sum_tracking_time_ms += (time.perf_counter() - trk_t0) * 1000.0
+            else:
+                items_to_draw = raw_detections
+                for det in items_to_draw:
+                    cat = det.get("size_category")
+                    if cat in fallback_size_counts:
+                        fallback_size_counts[cat] += 1
             
-            # Annotate
-            for det in pred_res["detections"]:
+            # Annotate cleanly without overcrowding
+            for det in items_to_draw:
                 x1, y1, x2, y2 = int(det["x1"]), int(det["y1"]), int(det["x2"]), int(det["y2"])
                 class_name = det["class_name"]
                 conf = det["confidence"]
+                track_id = det.get("track_id")
                 total_detections += 1
-                
-                cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
-                label = f"{class_name} {conf:.2f}"
-                (w, h), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
-                cv2.rectangle(frame, (x1, max(y1 - h - 10, 0)), (x1 + w, y1), (0, 0, 255), -1)
-                cv2.putText(frame, label, (x1, max(y1 - 5, 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+
+                box_color = _track_color(track_id)
+                cv2.rectangle(frame, (x1, y1), (x2, y2), box_color, 2)
+                label = (
+                    f"ID {track_id} | {class_name} {conf:.2f}"
+                    if track_id is not None
+                    else f"{class_name} {conf:.2f}"
+                )
+                (w, h), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
+                pad_top = max(y1 - h - 8, 0)
+                cv2.rectangle(frame, (x1, pad_top), (min(x1 + w + 6, width), pad_top + h + 8), box_color, -1)
+                text_color = (15, 22, 28) if sum(box_color) > 420 else (255, 255, 255)
+                cv2.putText(
+                    frame,
+                    label,
+                    (x1 + 3, pad_top + h + 3),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.45,
+                    text_color,
+                    1,
+                    cv2.LINE_AA,
+                )
                 
             out.write(frame)
             
@@ -368,16 +435,35 @@ def process_video(
     total_time = time.perf_counter() - start_time
     avg_inference_time = sum_inference_time / frame_count if frame_count > 0 else 0.0
     avg_processing_time = total_time / frame_count if frame_count > 0 else 0.0
-    
+    avg_tracking_time = sum_tracking_time_ms / frame_count if frame_count > 0 else 0.0
+
+    if tracker is not None:
+        tracking_summary = tracker.get_summary(frames_processed=frame_count, fps=fps)
+    else:
+        tracking_summary = {
+            "tracking_enabled": False,
+            "tracker_name": "none",
+            "total_unique_objects": 0,
+            "total_frame_detections": total_detections,
+            "active_tracks": 0,
+            "peak_concurrent_tracks": 0,
+            "average_track_duration_s": 0.0,
+            "size_distribution": fallback_size_counts,
+            "unique_size_distribution": {"small": 0, "medium": 0, "large": 0},
+            "track_statistics": [],
+        }
+
     metrics = {
         "frames_processed": frame_count,
         "total_detections": total_detections,
         "average_inference_time_ms": float(round(avg_inference_time, 2)),
         "average_processing_time_ms": float(round(avg_processing_time * 1000.0, 2)),
+        "average_tracking_time_ms": float(round(avg_tracking_time, 3)),
         "total_processing_time_s": float(round(total_time, 2)),
         "processing_fps": float(round(frame_count / total_time, 2)) if total_time > 0 else 0.0,
         "output_path": str(o_path.resolve()).replace("\\", "/"),
         "video_codec": "h264",
+        **tracking_summary,
     }
     
     logger.info("=== Video Processing Complete ===")
@@ -431,18 +517,34 @@ def main():
         default="",
         help="Hardware device to run on (e.g. cpu, cuda)"
     )
+    parser.add_argument(
+        "--no-tracking",
+        action="store_true",
+        help="Disable ByteTrack object tracking (frame detection only)"
+    )
+    parser.add_argument(
+        "--tracker-config",
+        type=str,
+        default=None,
+        help="Optional path to ByteTrack YAML configuration file"
+    )
     
     args = parser.parse_args()
     
     try:
-        process_video(
-            model_path=args.model,
-            source_path=args.source,
-            output_path=args.output,
-            confidence=args.confidence,
-            iou=args.iou,
-            device=args.device
-        )
+        call_kwargs: Dict[str, Any] = {
+            "model_path": args.model,
+            "source_path": args.source,
+            "output_path": args.output,
+            "confidence": args.confidence,
+            "iou": args.iou,
+            "device": args.device,
+        }
+        if args.no_tracking:
+            call_kwargs["enable_tracking"] = False
+        if args.tracker_config is not None:
+            call_kwargs["tracker_config_path"] = args.tracker_config
+        process_video(**call_kwargs)
     except Exception as e:
         logger.error(f"Video inference runner failed: {e}")
         sys.exit(1)

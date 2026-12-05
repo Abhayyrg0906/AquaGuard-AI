@@ -145,13 +145,24 @@ class ActiveImagePredictionResponse(ImagePredictionResponse):
 
 
 class ActiveVideoPredictionResponse(VideoPredictionResponse):
-    """Extended video prediction response recording checkpoint, source, codec, and thresholds used."""
+    """Extended video prediction response recording checkpoint, source, codec, tracking, and thresholds."""
     source: Optional[str] = None
     model_key: Optional[str] = None
     model_path: Optional[str] = None
     confidence_threshold: Optional[float] = None
     iou_threshold: Optional[float] = None
     video_codec: Optional[str] = None
+    tracking_enabled: bool = True
+    tracker_name: str = "bytetrack"
+    total_unique_objects: int = 0
+    total_frame_detections: int = 0
+    active_tracks: int = 0
+    peak_concurrent_tracks: int = 0
+    average_track_duration_s: float = 0.0
+    average_tracking_time_ms: float = 0.0
+    size_distribution: Dict[str, int] = {"small": 0, "medium": 0, "large": 0}
+    unique_size_distribution: Dict[str, int] = {"small": 0, "medium": 0, "large": 0}
+    track_statistics: List[Dict[str, Any]] = []
 
 
 def _identify_model_meta(resolved_path: Path) -> Dict[str, Any]:
@@ -588,7 +599,8 @@ async def predict_video(
     confidence: Optional[float] = Form(None),
     iou: Optional[float] = Form(None),
     model_path: Optional[str] = Form(None),
-    model_key: Optional[str] = Form(None)
+    model_key: Optional[str] = Form(None),
+    enable_tracking: bool = Form(True),
 ):
     """Executes plastic waste detection on an uploaded video or sample video."""
     if process_video is None:
@@ -665,18 +677,25 @@ async def predict_video(
             output_path=str(annotated_video_path),
             confidence=eff_conf,
             iou=eff_iou,
-            device=runtime_cfg["device"]
+            device=runtime_cfg["device"],
+            enable_tracking=enable_tracking,
         )
 
         output_video_url = f"/media/{out_filename}"
         frames_processed = metrics.get("frames_processed", 0)
         total_detections = metrics.get("total_detections", 0)
+        total_unique = metrics.get("total_unique_objects", 0)
+        tracking_on = bool(metrics.get("tracking_enabled", enable_tracking))
 
-        message = (
-            f"Successfully processed {frames_processed} frames with {total_detections} total plastic detections."
-            if frames_processed > 0
-            else "Video processing completed with 0 frames processed."
-        )
+        if frames_processed > 0 and tracking_on:
+            message = (
+                f"Successfully processed {frames_processed} frames with {total_unique} unique tracked "
+                f"object(s) across {total_detections} frame-level detections."
+            )
+        elif frames_processed > 0:
+            message = f"Successfully processed {frames_processed} frames with {total_detections} total plastic detections."
+        else:
+            message = "Video processing completed with 0 frames processed."
 
         return ActiveVideoPredictionResponse(
             status="success",
@@ -694,6 +713,17 @@ async def predict_video(
             confidence_threshold=eff_conf,
             iou_threshold=eff_iou,
             video_codec=metrics.get("video_codec"),
+            tracking_enabled=tracking_on,
+            tracker_name=metrics.get("tracker_name", "bytetrack" if tracking_on else "none"),
+            total_unique_objects=total_unique,
+            total_frame_detections=metrics.get("total_frame_detections", total_detections),
+            active_tracks=metrics.get("active_tracks", 0),
+            peak_concurrent_tracks=metrics.get("peak_concurrent_tracks", metrics.get("active_tracks", 0)),
+            average_track_duration_s=metrics.get("average_track_duration_s", 0.0),
+            average_tracking_time_ms=metrics.get("average_tracking_time_ms", 0.0),
+            size_distribution=metrics.get("size_distribution", {"small": 0, "medium": 0, "large": 0}),
+            unique_size_distribution=metrics.get("unique_size_distribution", {"small": 0, "medium": 0, "large": 0}),
+            track_statistics=metrics.get("track_statistics", []),
         )
 
     except HTTPException:
