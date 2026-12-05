@@ -12,6 +12,11 @@ from typing import Dict, Any, Tuple
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
+from ml_pipeline.config import configure_environment, ensure_yolo_config_dir
+
+# Configure .env and writable YOLO_CONFIG_DIR before importing ultralytics
+configure_environment()
+
 # Import dependencies safely
 try:
     from ultralytics import YOLO, __version__ as ultralytics_version
@@ -54,6 +59,7 @@ def run_evaluation_pipeline(args: argparse.Namespace) -> Tuple[Dict[str, Any], s
     _ = load_dataset_yaml(yaml_path)
     
     # 3. Load YOLO model and execute validation
+    ensure_yolo_config_dir()
     logger.info(f"Loading model checkpoint: {model_path}")
     model = YOLO(model_path)
     

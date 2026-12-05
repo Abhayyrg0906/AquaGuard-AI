@@ -106,6 +106,21 @@ def test_predict_structured_detections(mock_yolo, dummy_model_file, dummy_image_
     assert det["y1"] == 20.5
     assert det["x2"] == 100.5
     assert det["y2"] == 200.5
+    assert det["bbox_area"] == 16200.0  # (100.5 - 10.5) * (200.5 - 20.5) = 90 * 180 = 16200
+    assert det["relative_area"] == pytest.approx(16200.0 / (640 * 480), rel=1e-3)
+    assert det["size_category"] == "large"  # 16200 / 307200 = 0.0527 > 0.05
+
+
+def test_compute_size_category():
+    from ml_pipeline.inference import compute_size_category
+    assert compute_size_category(0.005) == "small"
+    assert compute_size_category(0.0099) == "small"
+    assert compute_size_category(0.01) == "medium"
+    assert compute_size_category(0.03) == "medium"
+    assert compute_size_category(0.05) == "medium"
+    assert compute_size_category(0.0501) == "large"
+    assert compute_size_category(0.20) == "large"
+
 
 @patch("ml_pipeline.inference.YOLO")
 def test_numpy_array_input(mock_yolo, dummy_model_file):

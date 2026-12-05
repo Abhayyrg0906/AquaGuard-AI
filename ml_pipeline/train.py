@@ -13,6 +13,12 @@ from typing import Tuple, Dict, Any, List
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
+from ml_pipeline.config import configure_environment, ensure_yolo_config_dir
+from ml_pipeline.augmentations import get_ultralytics_underwater_hparams
+
+# Configure .env and writable YOLO_CONFIG_DIR before importing ultralytics
+configure_environment()
+
 # Try importing PyYAML
 try:
     import yaml
@@ -229,6 +235,7 @@ def run_training_pipeline(args: argparse.Namespace) -> Tuple[Dict[str, Any], str
         raise FileNotFoundError(f"Selected model file does not exist: {args.model}")
         
     # 3. Train
+    ensure_yolo_config_dir()
     logger.info(f"Loading baseline model: {args.model}")
     model = YOLO(args.model)
     
@@ -249,6 +256,10 @@ def run_training_pipeline(args: argparse.Namespace) -> Tuple[Dict[str, Any], str
         "exist_ok": True,
         "verbose": False
     }
+    if getattr(args, "augment_preset", None) == "underwater":
+        for k, v in get_ultralytics_underwater_hparams().items():
+            train_kwargs[k] = v
+
     if getattr(args, "seed", None) is not None:
         train_kwargs["seed"] = args.seed
     if getattr(args, "lr0", None) is not None:
@@ -261,6 +272,16 @@ def run_training_pipeline(args: argparse.Namespace) -> Tuple[Dict[str, Any], str
         train_kwargs["workers"] = args.workers
     if getattr(args, "mosaic", None) is not None:
         train_kwargs["mosaic"] = args.mosaic
+    if getattr(args, "close_mosaic", None) is not None:
+        train_kwargs["close_mosaic"] = args.close_mosaic
+    if getattr(args, "hsv_h", None) is not None:
+        train_kwargs["hsv_h"] = args.hsv_h
+    if getattr(args, "hsv_s", None) is not None:
+        train_kwargs["hsv_s"] = args.hsv_s
+    if getattr(args, "hsv_v", None) is not None:
+        train_kwargs["hsv_v"] = args.hsv_v
+    if getattr(args, "cos_lr", None) is not None:
+        train_kwargs["cos_lr"] = args.cos_lr
     
     logger.info("Executing training...")
     model.train(**train_kwargs)
@@ -320,7 +341,13 @@ def run_training_pipeline(args: argparse.Namespace) -> Tuple[Dict[str, Any], str
             "optimizer": args.optimizer if getattr(args, "optimizer", None) is not None else None,
             "patience": args.patience if getattr(args, "patience", None) is not None else None,
             "workers": args.workers if getattr(args, "workers", None) is not None else None,
-            "mosaic": args.mosaic if getattr(args, "mosaic", None) is not None else None
+            "mosaic": train_kwargs.get("mosaic", getattr(args, "mosaic", None)),
+            "close_mosaic": train_kwargs.get("close_mosaic"),
+            "hsv_h": train_kwargs.get("hsv_h"),
+            "hsv_s": train_kwargs.get("hsv_s"),
+            "hsv_v": train_kwargs.get("hsv_v"),
+            "cos_lr": train_kwargs.get("cos_lr"),
+            "augment_preset": getattr(args, "augment_preset", None)
         },
         "model_name": args.model,
         "dataset_path": str(yaml_path.resolve()).replace("\\", "/"),
@@ -479,6 +506,43 @@ def main():
         type=float,
         default=None,
         help="Mosaic augmentation probability (0.0 to 1.0)"
+    )
+    parser.add_argument(
+        "--close-mosaic",
+        type=int,
+        default=None,
+        help="Number of final epochs to disable mosaic augmentation"
+    )
+    parser.add_argument(
+        "--hsv-h",
+        type=float,
+        default=None,
+        help="HSV-Hue augmentation fraction"
+    )
+    parser.add_argument(
+        "--hsv-s",
+        type=float,
+        default=None,
+        help="HSV-Saturation augmentation fraction"
+    )
+    parser.add_argument(
+        "--hsv-v",
+        type=float,
+        default=None,
+        help="HSV-Value brightness augmentation fraction"
+    )
+    parser.add_argument(
+        "--cos-lr",
+        action="store_true",
+        default=None,
+        help="Enable cosine learning rate scheduler"
+    )
+    parser.add_argument(
+        "--augment-preset",
+        type=str,
+        choices=["underwater"],
+        default=None,
+        help="Apply conservative domain-specific augmentation preset"
     )
     
     args = parser.parse_args()

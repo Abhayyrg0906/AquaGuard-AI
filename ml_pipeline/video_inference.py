@@ -13,6 +13,11 @@ import numpy as np
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
+from ml_pipeline.config import configure_environment
+
+# Ensure environment variables and YOLO_CONFIG_DIR are initialized before YOLO imports
+configure_environment()
+
 # Import PlasticDetector safely
 try:
     from ml_pipeline.inference import PlasticDetector

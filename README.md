@@ -79,6 +79,26 @@ AquaGuard-AI/
 
 ---
 
+## Academic Modules Overview
+
+The AquaGuard AI architecture is organized into four academic and engineering modules (detailed specifications in [docs/module_implementation.md](file:///c:/Projects/AquaGuard-AI/docs/module_implementation.md)):
+
+1. **Module 1: Water Body Image Acquisition and Preprocessing** (`ml_pipeline/preprocessing.py`)
+   - Image integrity validation, corrupt file handling, and structural metadata extraction.
+   - Conservative aquatic enhancement (luminance CLAHE in LAB space, aspect-ratio preserving letterboxing, median denoising).
+2. **Module 2: Plastic Waste Segmentation and Feature Extraction** (`ml_pipeline/segmentation.py`, `ml_pipeline/features.py`)
+   - Post-detection region of interest (ROI) extraction and classical foreground segmentation (Otsu thresholding + morphological opening/closing).
+   - Geometric (area, perimeter, compactness, aspect ratio, extent, solidity) and color (mean RGB/HSV) feature vectors.
+   - Persistent mask storage in `artifacts/segmentation/`.
+3. **Module 3: Plastic Waste Detection and Classification** (`ml_pipeline/inference.py`, `ml_pipeline/train.py`)
+   - Single-class YOLOv8n object detection (`plastic`).
+   - Geometric size categorization (`small` <1%, `medium` 1-5%, `large` >5% of image area).
+4. **Module 4: Environmental Monitoring Dashboard and Performance Evaluation** (`app/main.py`, `ml_pipeline/performance.py`)
+   - FastAPI backend and interactive web dashboard featuring live detection, segmentation mask preview, feature inspections, and video telemetry.
+   - Runtime performance evaluation tracker.
+
+---
+
 ## ML Pipeline Workflow
 
 The ML Pipeline in this repository operates in a sequential flow from dataset preparation to inference:

@@ -1,16 +1,18 @@
 """FastAPI backend application for AquaGuard-AI.
 
 Provides REST API endpoints and web interface for floating plastic waste detection
-in images and videos using the verified baseline YOLOv8 model.
+in images and videos using the verified baseline YOLOv8 model, enhanced with
+preprocessing metadata extraction and post-detection ROI segmentation.
 """
 
 import os
 import sys
+import time
 import uuid
 import shutil
 import logging
 from pathlib import Path
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
@@ -26,11 +28,13 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 PREDICTIONS_DIR = PROJECT_ROOT / "artifacts" / "predictions" / "web"
+SEGMENTATION_DIR = PREDICTIONS_DIR / "segmentation"
 DEFAULT_MODEL_PATH = PROJECT_ROOT / "artifacts" / "training" / "baseline-10ep" / "weights" / "best.pt"
 FALLBACK_MODEL_PATH = PROJECT_ROOT / "yolov8n.pt"
 
 # Ensure output directories exist
 PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
+SEGMENTATION_DIR.mkdir(parents=True, exist_ok=True)
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -45,7 +49,12 @@ from app.schemas import (
     SamplesResponse,
 )
 
-# Import ML Pipeline inference modules safely
+# Configure .env and writable YOLO_CONFIG_DIR before importing ML modules
+from ml_pipeline.config import configure_environment, get_runtime_config
+
+configure_environment()
+
+# Import ML Pipeline modules safely
 try:
     from ml_pipeline.inference import PlasticDetector
 except ImportError:
@@ -57,6 +66,20 @@ try:
 except ImportError:
     process_video = None
     logger.warning("process_video could not be imported from ml_pipeline.video_inference")
+
+try:
+    from ml_pipeline.preprocessing import extract_image_metadata
+except ImportError:
+    extract_image_metadata = None
+    logger.warning("extract_image_metadata could not be imported from ml_pipeline.preprocessing")
+
+try:
+    from ml_pipeline.segmentation import segment_detections, SegmentationConfig
+except ImportError:
+    segment_detections = None
+    SegmentationConfig = None
+    logger.warning("segment_detections could not be imported from ml_pipeline.segmentation")
+
 
 # Initialize FastAPI application
 app = FastAPI(
@@ -84,15 +107,92 @@ if PREDICTIONS_DIR.exists():
     app.mount("/media", StaticFiles(directory=str(PREDICTIONS_DIR)), name="media")
 
 
+from ml_pipeline.config import (
+    DEFAULT_MODEL_KEY,
+    configure_environment,
+    ensure_yolo_config_dir,
+    get_active_model_spec,
+    get_runtime_config,
+    list_available_models,
+    normalize_model_key,
+    resolve_model_checkpoint,
+    validate_threshold,
+)
+
+
+class ActiveHealthResponse(HealthResponse):
+    """Extended health response exposing active checkpoint and threshold configuration."""
+    active_model_key: str = DEFAULT_MODEL_KEY
+    default_confidence: float = 0.25
+    default_iou: float = 0.45
+
+
+class ActiveModelInfoResponse(ModelInfoResponse):
+    """Extended model metadata response exposing registry availability and defaults."""
+    active_model_key: str = DEFAULT_MODEL_KEY
+    default_confidence: float = 0.25
+    default_iou: float = 0.45
+    notes: Optional[str] = None
+    available_models: List[Dict[str, Any]] = []
+
+
+class ActiveImagePredictionResponse(ImagePredictionResponse):
+    """Extended image prediction response recording checkpoint and thresholds used."""
+    model_key: Optional[str] = None
+    model_path: Optional[str] = None
+    confidence_threshold: Optional[float] = None
+    iou_threshold: Optional[float] = None
+
+
+class ActiveVideoPredictionResponse(VideoPredictionResponse):
+    """Extended video prediction response recording checkpoint, source, and thresholds used."""
+    source: Optional[str] = None
+    model_key: Optional[str] = None
+    model_path: Optional[str] = None
+    confidence_threshold: Optional[float] = None
+    iou_threshold: Optional[float] = None
+
+
+def _identify_model_meta(resolved_path: Path) -> Dict[str, Any]:
+    """Matches a resolved checkpoint path to registry metadata or returns baseline/custom fallback."""
+    resolved_norm = resolved_path.resolve()
+    catalog = list_available_models()
+    for key, entry in catalog.items():
+        if Path(entry["resolved_path"]).resolve() == resolved_norm:
+            return dict(entry)
+
+    default_norm = DEFAULT_MODEL_PATH.resolve()
+    if resolved_norm == default_norm or resolved_norm == FALLBACK_MODEL_PATH.resolve():
+        return dict(catalog[DEFAULT_MODEL_KEY])
+
+    return {
+        "key": "custom",
+        "label": f"Custom Checkpoint ({resolved_path.name})",
+        "model_name": "YOLOv8n (Custom)",
+        "training_epochs": 10,
+        "image_size": 640,
+        "precision": 0.0,
+        "recall": 0.0,
+        "map50": 0.0,
+        "map50_95": 0.0,
+        "metrics_type": "Custom Checkpoint",
+        "notes": "Custom checkpoint selected via configuration or request parameter.",
+    }
+
+
 def resolve_model_path(custom_path: Optional[str] = None) -> Path:
-    """Resolves active model checkpoint with appropriate fallbacks."""
+    """Resolves active model checkpoint via configuration registry with safe fallbacks."""
     if custom_path:
-        p = Path(custom_path)
-        if not p.is_absolute():
-            p = PROJECT_ROOT / p
-        if p.exists() and p.is_file():
-            return p
-        raise FileNotFoundError(f"Specified model path does not exist: {custom_path}")
+        resolved, _ = resolve_model_checkpoint(custom_path)
+        return resolved
+
+    env_path = os.getenv("AQUAGUARD_MODEL_PATH", "").strip()
+    env_key = normalize_model_key(os.getenv("AQUAGUARD_MODEL", DEFAULT_MODEL_KEY)) or DEFAULT_MODEL_KEY
+
+    # If explicitly configured for Experiment B or a custom path, enforce exact resolution
+    if env_path or env_key != DEFAULT_MODEL_KEY:
+        resolved, _ = resolve_model_checkpoint()
+        return resolved
 
     if DEFAULT_MODEL_PATH.exists() and DEFAULT_MODEL_PATH.is_file():
         return DEFAULT_MODEL_PATH
@@ -125,47 +225,87 @@ async def serve_dashboard():
 # -----------------------------------------------------------------------------
 # REST API Routes
 # -----------------------------------------------------------------------------
-@app.get("/api/v1/health", response_model=HealthResponse)
+@app.get("/api/v1/health", response_model=ActiveHealthResponse)
 async def health_check():
     """Health check endpoint validating application status and model availability."""
+    runtime_cfg = get_runtime_config()
+    active_device = runtime_cfg["device"]
     model_loaded = False
-    model_path_str = str(DEFAULT_MODEL_PATH)
+    model_path_str = str(DEFAULT_MODEL_PATH).replace("\\", "/")
+    active_model_key = runtime_cfg.get("active_model", DEFAULT_MODEL_KEY)
+
     try:
         resolved = resolve_model_path()
         model_loaded = resolved.exists()
-        model_path_str = str(resolved)
+        model_path_str = str(resolved).replace("\\", "/")
+        active_model_key = _identify_model_meta(resolved).get("key", active_model_key)
     except Exception:
         model_loaded = False
 
-    return HealthResponse(
+    return ActiveHealthResponse(
         status="healthy" if model_loaded else "degraded",
         model_loaded=model_loaded,
         model_path=model_path_str,
-        device="CPU",
-        version="1.0.0"
+        device=active_device.upper() if active_device.lower() == "cpu" else active_device,
+        version="1.0.0",
+        active_model_key=active_model_key,
+        default_confidence=runtime_cfg["default_confidence_threshold"],
+        default_iou=runtime_cfg["default_iou_threshold"],
     )
 
 
-@app.get("/api/v1/model-info", response_model=ModelInfoResponse)
-async def get_model_info():
-    """Returns metadata and verified baseline metrics for the active model."""
+@app.get("/api/v1/model-info", response_model=ActiveModelInfoResponse)
+async def get_model_info(model_key: Optional[str] = None):
+    """Returns metadata and verified evaluation metrics for the active or requested model."""
+    runtime_cfg = get_runtime_config()
     try:
-        resolved = resolve_model_path()
+        resolved = resolve_model_path(model_key)
         model_path_str = str(resolved).replace("\\", "/")
-    except Exception:
+        meta = _identify_model_meta(resolved)
+    except Exception as exc:
+        if model_key:
+            raise HTTPException(status_code=400, detail=str(exc))
         model_path_str = str(DEFAULT_MODEL_PATH).replace("\\", "/")
+        meta = dict(list_available_models()[DEFAULT_MODEL_KEY])
 
-    return ModelInfoResponse(
-        model_name="YOLOv8n",
-        training_epochs=10,
-        image_size=640,
-        device="CPU",
-        precision=0.8344,
-        recall=0.6765,
-        map50=0.7941,
-        map50_95=0.5490,
-        metrics_type="Baseline Evaluation (10 Epochs)",
-        model_path=model_path_str
+    catalog_items = [
+        {
+            "key": item["key"],
+            "label": item["label"],
+            "model_name": item["model_name"],
+            "training_epochs": item["training_epochs"],
+            "precision": item["precision"],
+            "recall": item["recall"],
+            "map50": item["map50"],
+            "map50_95": item["map50_95"],
+            "metrics_type": item["metrics_type"],
+            "is_default": item["is_default"],
+            "available": item["available"],
+            "relative_path": item["relative_path"],
+            "notes": item["notes"],
+        }
+        for item in list_available_models().values()
+    ]
+
+    active_device = runtime_cfg["device"]
+    device_display = active_device.upper() if active_device.lower() == "cpu" else active_device
+
+    return ActiveModelInfoResponse(
+        model_name=meta.get("model_name") or "YOLOv8n",
+        training_epochs=meta.get("training_epochs") or 10,
+        image_size=meta.get("image_size") or 640,
+        device=device_display,
+        precision=meta.get("precision") if meta.get("precision") is not None else 0.0,
+        recall=meta.get("recall") if meta.get("recall") is not None else 0.0,
+        map50=meta.get("map50") if meta.get("map50") is not None else 0.0,
+        map50_95=meta.get("map50_95") if meta.get("map50_95") is not None else 0.0,
+        metrics_type=meta.get("metrics_type") or "Baseline Evaluation (10 Epochs)",
+        model_path=model_path_str,
+        active_model_key=meta.get("key", DEFAULT_MODEL_KEY),
+        default_confidence=runtime_cfg["default_confidence_threshold"],
+        default_iou=runtime_cfg["default_iou_threshold"],
+        notes=meta.get("notes"),
+        available_models=catalog_items,
     )
 
 
@@ -212,25 +352,58 @@ async def get_samples():
     return SamplesResponse(samples=samples)
 
 
-@app.post("/api/v1/predict/image", response_model=ImagePredictionResponse)
+@app.get("/api/v1/samples/{sample_id}/preview")
+async def preview_sample(sample_id: str):
+    """Serves a curated sample image or video file for client-side dashboard preview."""
+    samples_resp = await get_samples()
+    matched = next((s for s in samples_resp.samples if s.id == sample_id), None)
+    if not matched:
+        raise HTTPException(status_code=404, detail=f"Sample '{sample_id}' not found.")
+    sample_file = PROJECT_ROOT / matched.path
+    if not sample_file.exists() or not sample_file.is_file():
+        raise HTTPException(status_code=404, detail=f"Sample file missing on disk: {matched.path}")
+    return FileResponse(path=sample_file)
+
+
+@app.post("/api/v1/predict/image", response_model=ActiveImagePredictionResponse)
 async def predict_image(
     file: Optional[UploadFile] = File(None),
     sample_id: Optional[str] = Form(None),
     sample_path: Optional[str] = Form(None),
-    confidence: float = Form(0.25),
-    iou: float = Form(0.45),
-    model_path: Optional[str] = Form(None)
+    confidence: Optional[float] = Form(None),
+    iou: Optional[float] = Form(None),
+    model_path: Optional[str] = Form(None),
+    model_key: Optional[str] = Form(None),
+    enable_segmentation: bool = Form(True)
 ):
-    """Executes plastic waste detection on an uploaded image or sample image."""
+    """Executes plastic waste detection and optional post-detection segmentation on an image."""
+    req_start_time = time.perf_counter()
+
     if PlasticDetector is None:
         raise HTTPException(status_code=500, detail="PlasticDetector inference engine is not available.")
 
     temp_input_path: Optional[Path] = None
     input_image_path: Optional[Path] = None
+    runtime_cfg = get_runtime_config()
 
     try:
-        resolved_model = resolve_model_path(model_path)
-    except FileNotFoundError as e:
+        eff_conf = validate_threshold(
+            runtime_cfg["default_confidence_threshold"] if confidence is None else confidence,
+            "confidence",
+            default=runtime_cfg["default_confidence_threshold"],
+        )
+        eff_iou = validate_threshold(
+            runtime_cfg["default_iou_threshold"] if iou is None else iou,
+            "iou",
+            default=runtime_cfg["default_iou_threshold"],
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    try:
+        resolved_model = resolve_model_path(model_path or model_key)
+        resolved_meta = _identify_model_meta(resolved_model)
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     try:
@@ -238,10 +411,10 @@ async def predict_image(
         if file is not None and file.filename:
             # Validate extension
             ext = Path(file.filename).suffix.lower()
-            if ext not in {".jpg", ".jpeg", ".png"}:
+            if ext not in {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Unsupported image format '{ext}'. Allowed formats are .jpg, .jpeg, .png."
+                    detail=f"Unsupported image format '{ext}'. Allowed formats are .jpg, .jpeg, .png, .bmp, .webp, .tif, .tiff."
                 )
 
             unique_id = uuid.uuid4().hex[:8]
@@ -272,12 +445,20 @@ async def predict_image(
                 detail="No image provided. Please upload a file or select a sample image."
             )
 
-        # 2. Initialize detector and run inference
+        # 2. Extract image metadata (Module 1)
+        image_meta = None
+        if extract_image_metadata is not None and input_image_path.exists():
+            try:
+                image_meta = extract_image_metadata(input_image_path)
+            except Exception as e:
+                logger.warning(f"Metadata extraction failed: {e}")
+
+        # 3. Initialize detector and run inference (Module 3)
         detector = PlasticDetector(
             model_path=resolved_model,
-            confidence=confidence,
-            iou=iou,
-            device="cpu"
+            confidence=eff_conf,
+            iou=eff_iou,
+            device=runtime_cfg["device"]
         )
 
         out_filename = f"annotated_{uuid.uuid4().hex[:8]}.jpg"
@@ -288,7 +469,27 @@ async def predict_image(
             output_path=annotated_output_path
         )
 
-        # 3. Format response
+        raw_detections = result.get("detections", [])
+
+        # 4. Perform post-detection ROI segmentation and feature extraction (Module 2)
+        segmentation_results = None
+        if enable_segmentation and segment_detections is not None and len(raw_detections) > 0:
+            try:
+                seg_cfg = SegmentationConfig(
+                    method="otsu_morphology",
+                    save_masks=True,
+                    output_dir=SEGMENTATION_DIR
+                )
+                segmentation_results = segment_detections(
+                    image_source=input_image_path,
+                    detections=raw_detections,
+                    config=seg_cfg
+                )
+            except Exception as e:
+                logger.warning(f"Post-detection segmentation encountered an error, continuing without segmentation: {e}")
+                segmentation_results = None
+
+        # 5. Format response detections
         detections = [
             DetectionItem(
                 class_id=d["class_id"],
@@ -298,8 +499,11 @@ async def predict_image(
                 y1=d["y1"],
                 x2=d["x2"],
                 y2=d["y2"],
+                bbox_area=d.get("bbox_area"),
+                relative_area=d.get("relative_area"),
+                size_category=d.get("size_category")
             )
-            for d in result.get("detections", [])
+            for d in raw_detections
         ]
 
         detection_count = len(detections)
@@ -310,8 +514,9 @@ async def predict_image(
         )
 
         annotated_url = f"/media/{out_filename}"
+        total_time_ms = round((time.perf_counter() - req_start_time) * 1000.0, 2)
 
-        return ImagePredictionResponse(
+        return ActiveImagePredictionResponse(
             status="success",
             source=source_name,
             image_width=result.get("image_width", 0),
@@ -320,24 +525,37 @@ async def predict_image(
             detections=detections,
             inference_time_ms=result.get("inference_time_ms", 0.0),
             annotated_image_url=annotated_url,
-            message=message
+            segmentation_results=segmentation_results,
+            image_metadata=image_meta,
+            total_processing_time_ms=total_time_ms,
+            message=message,
+            model_key=resolved_meta.get("key"),
+            model_path=str(resolved_model).replace("\\", "/"),
+            confidence_threshold=eff_conf,
+            iou_threshold=eff_iou,
         )
 
     except HTTPException:
         raise
+    except (FileNotFoundError, ValueError, OSError) as e:
+        raise HTTPException(status_code=400, detail=f"Invalid image input: {str(e)}")
     except Exception as e:
         logger.exception("Error processing image prediction")
         raise HTTPException(status_code=500, detail=f"Image inference failed: {str(e)}")
+    finally:
+        if temp_input_path is not None and temp_input_path.exists():
+            temp_input_path.unlink(missing_ok=True)
 
 
-@app.post("/api/v1/predict/video", response_model=VideoPredictionResponse)
+@app.post("/api/v1/predict/video", response_model=ActiveVideoPredictionResponse)
 async def predict_video(
     file: Optional[UploadFile] = File(None),
     sample_id: Optional[str] = Form(None),
     sample_path: Optional[str] = Form(None),
-    confidence: float = Form(0.25),
-    iou: float = Form(0.45),
-    model_path: Optional[str] = Form(None)
+    confidence: Optional[float] = Form(None),
+    iou: Optional[float] = Form(None),
+    model_path: Optional[str] = Form(None),
+    model_key: Optional[str] = Form(None)
 ):
     """Executes plastic waste detection on an uploaded video or sample video."""
     if process_video is None:
@@ -345,10 +563,26 @@ async def predict_video(
 
     temp_input_path: Optional[Path] = None
     input_video_path: Optional[Path] = None
+    runtime_cfg = get_runtime_config()
 
     try:
-        resolved_model = resolve_model_path(model_path)
-    except FileNotFoundError as e:
+        eff_conf = validate_threshold(
+            runtime_cfg["default_confidence_threshold"] if confidence is None else confidence,
+            "confidence",
+            default=runtime_cfg["default_confidence_threshold"],
+        )
+        eff_iou = validate_threshold(
+            runtime_cfg["default_iou_threshold"] if iou is None else iou,
+            "iou",
+            default=runtime_cfg["default_iou_threshold"],
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    try:
+        resolved_model = resolve_model_path(model_path or model_key)
+        resolved_meta = _identify_model_meta(resolved_model)
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     try:
@@ -366,12 +600,14 @@ async def predict_video(
             with open(temp_input_path, "wb") as buffer:
                 shutil.copyfileobj(file.file, buffer)
             input_video_path = temp_input_path
+            source_name = file.filename
 
         elif sample_path:
             p = PROJECT_ROOT / sample_path if not Path(sample_path).is_absolute() else Path(sample_path)
             if not p.exists() or not p.is_file():
                 raise HTTPException(status_code=404, detail=f"Sample video path does not exist: {sample_path}")
             input_video_path = p
+            source_name = p.name
 
         elif sample_id:
             samples_resp = await get_samples()
@@ -379,6 +615,7 @@ async def predict_video(
             if not matched:
                 raise HTTPException(status_code=404, detail=f"Sample video with id '{sample_id}' not found.")
             input_video_path = PROJECT_ROOT / matched.path
+            source_name = input_video_path.name
         else:
             raise HTTPException(
                 status_code=400,
@@ -393,9 +630,9 @@ async def predict_video(
             model_path=str(resolved_model),
             source_path=str(input_video_path),
             output_path=str(annotated_video_path),
-            confidence=confidence,
-            iou=iou,
-            device="cpu"
+            confidence=eff_conf,
+            iou=eff_iou,
+            device=runtime_cfg["device"]
         )
 
         output_video_url = f"/media/{out_filename}"
@@ -408,7 +645,7 @@ async def predict_video(
             else "Video processing completed with 0 frames processed."
         )
 
-        return VideoPredictionResponse(
+        return ActiveVideoPredictionResponse(
             status="success",
             frames_processed=frames_processed,
             total_detections=total_detections,
@@ -417,19 +654,30 @@ async def predict_video(
             total_processing_time_s=metrics.get("total_processing_time_s", 0.0),
             processing_fps=metrics.get("processing_fps", 0.0),
             output_video_url=output_video_url,
-            message=message
+            message=message,
+            source=source_name,
+            model_key=resolved_meta.get("key"),
+            model_path=str(resolved_model).replace("\\", "/"),
+            confidence_threshold=eff_conf,
+            iou_threshold=eff_iou,
         )
 
     except HTTPException:
         raise
+    except (FileNotFoundError, ValueError, RuntimeError, OSError) as e:
+        raise HTTPException(status_code=400, detail=f"Invalid video input: {str(e)}")
     except Exception as e:
         logger.exception("Error processing video prediction")
         raise HTTPException(status_code=500, detail=f"Video inference failed: {str(e)}")
+    finally:
+        if temp_input_path is not None and temp_input_path.exists():
+            temp_input_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
     import uvicorn
-    port = int(os.environ.get("PORT", 8000))
-    host = os.environ.get("HOST", "0.0.0.0")
+    runtime_cfg = get_runtime_config()
+    port = int(os.environ.get("API_PORT", os.environ.get("PORT", runtime_cfg["api_port"])))
+    host = os.environ.get("API_HOST", os.environ.get("HOST", runtime_cfg["api_host"]))
     logger.info(f"Starting AquaGuard-AI application server at http://{host}:{port}")
     uvicorn.run("app.main:app", host=host, port=port, reload=False)

@@ -1,3 +1,10 @@
+"""AquaGuard AI - Module 3: Plastic Waste Detection and Classification.
+
+Production-grade inference engine wrapper for AquaGuard AI waste detection.
+Loads trained YOLOv8 models, performs single-class ("plastic") object detection,
+computes geometric size categories, and provides optional post-detection segmentation.
+"""
+
 import sys
 import os
 import time
@@ -5,14 +12,19 @@ import json
 import logging
 import argparse
 from pathlib import Path
-from typing import Union, List, Dict, Any
+from typing import Union, List, Dict, Any, Optional
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from ml_pipeline.config import configure_environment, ensure_yolo_config_dir
+
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
+
+# Configure .env and writable YOLO_CONFIG_DIR before importing ultralytics
+configure_environment()
 
 # Import YOLO safely
 try:
@@ -20,27 +32,60 @@ try:
 except ImportError:
     YOLO = None
 
-SUPPORTED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+SUPPORTED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
+
+
+def compute_size_category(relative_area: float) -> str:
+    """
+    Computes geometric object size category based on relative image area.
+
+    IMPORTANT NOTE:
+    The size category is a geometric post-processing descriptor and not a
+    machine-learning classification label.
+
+    Categories:
+        - small:  relative_area < 0.01 (< 1% of total image area)
+        - medium: 0.01 <= relative_area <= 0.05 (1% to 5% of total image area)
+        - large:  relative_area > 0.05 (> 5% of total image area)
+    """
+    if relative_area < 0.01:
+        return "small"
+    elif relative_area <= 0.05:
+        return "medium"
+    else:
+        return "large"
+
 
 class PlasticDetector:
     """
     Production-grade inference engine wrapper for AquaGuard AI waste detection.
     Loads trained YOLO models and outputs structured dictionaries.
     """
-    def __init__(self, model_path: Union[str, Path], confidence: float = 0.25, iou: float = 0.45, device: str = ""):
-        self.model_path = Path(model_path)
-        
+    def __init__(self, model_path: Optional[Union[str, Path]] = None, confidence: float = 0.25, iou: float = 0.45, device: str = ""):
+        from ml_pipeline.config import normalize_model_key, resolve_model_checkpoint, validate_threshold
+
+        if model_path is None or normalize_model_key(str(model_path)) is not None:
+            resolved_path, meta = resolve_model_checkpoint(str(model_path) if model_path is not None else None)
+            self.model_path = resolved_path
+            self.model_key = meta.get("key", "custom")
+        else:
+            self.model_path = Path(model_path)
+            self.model_key = "custom"
+
         # Validate model checkpoint existence
         if not self.model_path.exists() or not self.model_path.is_file():
             raise FileNotFoundError(f"YOLO model weights file not found at: {self.model_path}")
-            
-        self.confidence = confidence
-        self.iou = iou
+        if self.model_path.stat().st_size == 0:
+            raise ValueError(f"YOLO model weights file is empty: {self.model_path}")
+
+        self.confidence = validate_threshold(confidence, "confidence", default=0.25)
+        self.iou = validate_threshold(iou, "iou", default=0.45)
         self.device = device
-        
+
         if YOLO is None:
             raise ImportError("Ultralytics package is missing. Run 'pip install ultralytics'")
-            
+
+        ensure_yolo_config_dir()
         logger.info(f"Loading YOLO model weights from: {self.model_path}")
         self.model = YOLO(self.model_path)
 
@@ -96,6 +141,7 @@ class PlasticDetector:
         # 3. Extract and structure results
         detections = []
         result = results[0]
+        total_img_area = float(img_width * img_height) if (img_width > 0 and img_height > 0) else 1.0
         
         if result.boxes is not None:
             for box in result.boxes:
@@ -105,14 +151,28 @@ class PlasticDetector:
                 class_id = int(box.cls[0])
                 class_name = self.model.names.get(class_id, f"class_{class_id}")
                 
+                x1 = float(round(xyxy[0], 2))
+                y1 = float(round(xyxy[1], 2))
+                x2 = float(round(xyxy[2], 2))
+                y2 = float(round(xyxy[3], 2))
+                
+                bbox_w = max(0.0, x2 - x1)
+                bbox_h = max(0.0, y2 - y1)
+                bbox_area = float(round(bbox_w * bbox_h, 2))
+                relative_area = float(round(bbox_area / total_img_area, 6))
+                size_category = compute_size_category(relative_area)
+                
                 detections.append({
                     "class_id": class_id,
                     "class_name": class_name,
                     "confidence": float(round(conf, 4)),
-                    "x1": float(round(xyxy[0], 2)),
-                    "y1": float(round(xyxy[1], 2)),
-                    "x2": float(round(xyxy[2], 2)),
-                    "y2": float(round(xyxy[3], 2))
+                    "x1": x1,
+                    "y1": y1,
+                    "x2": x2,
+                    "y2": y2,
+                    "bbox_area": bbox_area,
+                    "relative_area": relative_area,
+                    "size_category": size_category
                 })
                 
         return {
@@ -154,8 +214,9 @@ class PlasticDetector:
             # Draw bounding box
             draw.rectangle([x1, y1, x2, y2], outline="red", width=3)
             
-            # Format text label
-            label = f"{det['class_name']} {det['confidence']:.2f}"
+            # Format text label (including size descriptor if available)
+            size_tag = f" [{det.get('size_category', '')}]" if det.get('size_category') else ""
+            label = f"{det['class_name']}{size_tag} {det['confidence']:.2f}"
             
             # Calculate text size for label background block
             try:
@@ -180,6 +241,7 @@ class PlasticDetector:
         logger.info(f"Annotated output image saved to: {out_p}")
         
         return pred_res
+
 
 def run_multi_image_inference(detector: PlasticDetector, source_dir: Union[str, Path], output_dir: Union[str, Path], max_images: int = None) -> Dict[str, Any]:
     """
@@ -259,6 +321,7 @@ def run_multi_image_inference(detector: PlasticDetector, source_dir: Union[str, 
         
     logger.info(f"Multi-image inference prediction results saved to: {predictions_json_path}")
     return output_data
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -350,6 +413,7 @@ def main():
     except Exception as e:
         logger.error(f"Inference run failed: {e}")
         sys.exit(1)
+
 
 if __name__ == "__main__":
     main()
