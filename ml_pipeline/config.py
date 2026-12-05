@@ -109,6 +109,21 @@ MODEL_REGISTRY: Dict[str, Dict[str, Any]] = {
         "is_default": False,
         "notes": "Underwater augmentation + cos_lr run stopped early at epoch 17; inspect threshold calibration before promotion.",
     },
+    "grouped_yolov8n": {
+        "key": "grouped_yolov8n",
+        "label": "Grouped-Split YOLOv8n (10 Epochs, Zero-Leakage)",
+        "model_name": "YOLOv8n (Video-Grouped Split)",
+        "relative_path": "artifacts/training/experiments/grouped-split-yolov8n/weights/best.pt",
+        "training_epochs": 10,
+        "image_size": 640,
+        "precision": 0.5772,
+        "recall": 0.5642,
+        "map50": 0.4681,
+        "map50_95": 0.2768,
+        "metrics_type": "Video-Grouped Validation (10 Epochs, 0 Shared Videos)",
+        "is_default": False,
+        "notes": "Fresh YOLOv8n trained on zero-leakage video-grouped TrashCan split (1,402 train / 351 val images, 0 shared video IDs).",
+    },
 }
 
 MODEL_ALIASES: Dict[str, str] = {
@@ -119,6 +134,10 @@ MODEL_ALIASES: Dict[str, str] = {
     "experiment-b": "experiment_b",
     "experiment-b-30ep": "experiment_b",
     "exp_b": "experiment_b",
+    "grouped_yolov8n": "grouped_yolov8n",
+    "grouped-yolov8n": "grouped_yolov8n",
+    "grouped-split-yolov8n": "grouped_yolov8n",
+    "grouped": "grouped_yolov8n",
 }
 
 

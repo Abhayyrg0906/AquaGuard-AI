@@ -10,7 +10,7 @@
 Phase 4 adds a configuration-based checkpoint registry while keeping the verified **Original Baseline** (`artifacts/training/baseline-10ep/weights/best.pt`) as the production default and never overwriting or modifying any existing checkpoint.
 
 - **Configuration & Registry (`ml_pipeline/config.py`)**:
-  - `MODEL_REGISTRY` defines `"baseline"` (`artifacts/training/baseline-10ep/weights/best.pt`) and `"experiment_b"` (`artifacts/training/experiments/experiment-B-30ep/weights/best.pt`), with alias normalization (`baseline-10ep`, `experiment-b`, `experiment-b-30ep`).
+  - `MODEL_REGISTRY` defines `"baseline"` (`artifacts/training/baseline-10ep/weights/best.pt`), `"experiment_b"` (`artifacts/training/experiments/experiment-B-30ep/weights/best.pt`), and `"grouped_yolov8n"` (`artifacts/training/experiments/grouped-split-yolov8n/weights/best.pt`, added in [Phase 1 Grouped Training](docs/phase1_grouped_training.md)), with alias normalization (`baseline-10ep`, `experiment-b`, `experiment-b-30ep`, `grouped-split-yolov8n`, `grouped`).
   - `resolve_model_checkpoint()` resolves relative paths against `BASE_DIR` (no hardcoded user-specific paths), validates file existence and non-empty byte size, and optionally checks PyTorch checkpoint loadability (`verify_load=True`).
   - `validate_threshold()` enforces `(0.0, 1.0]` bounds for confidence and NMS IoU thresholds.
   - `get_runtime_config()` reads `AQUAGUARD_MODEL` (default `"baseline"`), `AQUAGUARD_MODEL_PATH`, `DEFAULT_CONFIDENCE_THRESHOLD` (default `0.25`), `DEFAULT_IOU_THRESHOLD` (default `0.45`), and `DEVICE` (default `"cpu"`).

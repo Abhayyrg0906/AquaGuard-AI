@@ -6,7 +6,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)
 ![YOLOv8n](https://img.shields.io/badge/YOLOv8n-Ultralytics-111F68)
 ![OpenCV](https://img.shields.io/badge/OpenCV-4.11-5C3EE8?logo=opencv&logoColor=white)
-![Pytest](https://img.shields.io/badge/Pytest-153%20Passing-48B985)
+![Pytest](https://img.shields.io/badge/Pytest-158%20Passing-48B985)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
 AquaGuard AI is an end-to-end computer vision system for detecting floating plastic debris in aquatic environments across images and video streams. It pairs **YOLOv8n** object detection with configurable checkpoint selection, optional post-detection classical ROI segmentation (Otsu + morphology), browser-compatible H.264 video rendering, and a dual-theme (**Dark / Light**) FastAPI research dashboard with Module 4 validation analytics.
@@ -38,7 +38,7 @@ AquaGuard AI is an end-to-end computer vision system for detecting floating plas
 Floating plastic waste in rivers, canals, harbors, and coastal waters poses severe ecological hazards while remaining difficult to monitor manually at scale. AquaGuard AI provides a reproducible ML pipeline and web monitoring workbench to:
 
 - Detect plastic waste objects (`class 0: plastic`) in still images and sequential video feeds on CPU.
-- Dynamically switch between the **Original Baseline** checkpoint (production default) and **Experiment B** (early-stopped candidate) with configurable confidence and NMS IoU thresholds.
+- Dynamically switch between the **Original Baseline** checkpoint (production default), **Experiment B** (early-stopped candidate), and **Grouped-Split YOLOv8n** (trained on the zero-leakage video-grouped split) with configurable confidence and NMS IoU thresholds.
 - Enrich bounding-box detections with optional post-detection Otsu ROI segmentation masks, shape geometry descriptors, and RGB/HSV color summaries.
 - Inspect model evaluation comparisons, confidence threshold calibration curves, and PyTorch vs ONNX CPU runtime benchmarks directly in the browser.
 
@@ -66,7 +66,7 @@ The screenshot directory [`docs/assets/screenshots/`](docs/assets/screenshots/RE
 - **Underwater Plastic Waste Detection:** Single-class YOLOv8n detector tuned on aquatic debris imagery with relative-area geometric sizing (`small`, `medium`, `large`).
 - **Image Inference:** Drag-and-drop image upload or sample selection with instant input preview, annotated bounding boxes, confidence scores, and structured object tables.
 - **Video Inference:** Sequential OpenCV frame detection writing browser-compatible H.264 (`avc1`) MP4 streams with relocated `+faststart` (`moov` before `mdat`) metadata, duration display, seeking (`Range` 206), and FPS/latency telemetry.
-- **Baseline & Experiment B Selection:** Synchronized model selector across Image, Video, and Analytics tabs while preserving Original Baseline as the default checkpoint.
+- **Multi-Checkpoint Selection:** Synchronized model selector across Image, Video, and Analytics tabs (`baseline` default, optional `experiment_b`, and zero-leakage `grouped_yolov8n`).
 - **CLAHE & Image Preprocessing:** Optional LAB-space CLAHE luminance enhancement, median denoising, sharpening, brightness/contrast tuning, and aspect-preserving letterboxing (`ml_pipeline/preprocessing.py`).
 - **Otsu Segmentation & Contour Extraction:** Optional post-detection ROI binary mask generation using Gaussian smoothing, Otsu thresholding, elliptical morphological opening/closing, contour extraction, and geometric/color feature extraction (`ml_pipeline/segmentation.py`, `ml_pipeline/features.py`).
 - **Performance Analytics (Module 4):** Theme-aware SVG charts comparing Baseline vs Experiment B rectangular validation metrics, confidence threshold calibration (`0.25–0.49`), and PyTorch vs ONNX CPU runtime benchmarks.
@@ -118,9 +118,9 @@ The detection dataset is derived from TrashCan 1.0 annotations filtered to categ
 | Dataset Split | Train Images | Val Images | Total Images | Shared ROV Video IDs (`vid_XXXXXX`) | Notes |
 |---|---:|---:|---:|---:|---|
 | **Original Split** (`artifacts/yolo_dataset/`) | 1,412 (`1,490` boxes) | 341 (`374` boxes) | 1,753 | 38 of 41 val video IDs overlap train | Preserved untouched; **both existing checkpoints were trained on this split** |
-| **Grouped Split** (`artifacts/yolo_dataset_video_grouped/`) | 1,402 (`1,490` boxes, 81 videos) | 351 (`374` boxes, 16 videos) | 1,753 | **0** | Prepared separately for future unbiased training & evaluation |
+| **Grouped Split** (`artifacts/yolo_dataset_video_grouped/`) | 1,402 (`1,490` boxes, 81 videos) | 351 (`374` boxes, 16 videos) | 1,753 | **0** | Zero-leakage video-grouped split used to train `grouped_yolov8n` |
 
-> **Important Provenance Note:** Both `Original Baseline` and `Experiment B` checkpoints were trained on the **original split** (`artifacts/yolo_dataset/`), not on the grouped split (`artifacts/yolo_dataset_video_grouped/`).
+> **Important Provenance Note:** `Original Baseline` and `Experiment B` checkpoints were trained on the **original split** (`artifacts/yolo_dataset/`), whereas `Grouped-Split YOLOv8n` (`grouped_yolov8n`) was trained cleanly on the **video-grouped split** (`artifacts/yolo_dataset_video_grouped/`, 0 shared video IDs).
 
 ---
 
@@ -128,18 +128,20 @@ The detection dataset is derived from TrashCan 1.0 annotations filtered to categ
 
 Training runs used CPU transfer learning initialized from pretrained `yolov8n.pt` at `640×640` input resolution (`ml_pipeline/train.py`):
 
-| Checkpoint | Registry Key | Status | Epochs Completed / Planned | Batch Size | Device | Augmentation Notes |
+| Checkpoint | Registry Key | Status | Epochs Completed / Planned | Batch Size | Device | Dataset & Augmentation Notes |
 |---|---|---|---:|---:|---|---|
-| `artifacts/training/baseline-10ep/weights/best.pt` | `baseline` (Default) | Completed | **10 / 10** | 8 | CPU | Ultralytics default (`close_mosaic=10` disabled mosaic) |
-| `artifacts/training/experiments/experiment-B-30ep/weights/best.pt` | `experiment_b` (Optional) | **Stopped Early** | **17 / 30** | 8 | CPU | Mosaic active across all 17 completed epochs (`seed=42`) |
+| `artifacts/training/baseline-10ep/weights/best.pt` | `baseline` (Default) | Completed | **10 / 10** | 8 | CPU | Original split; Ultralytics default (`close_mosaic=10` disabled mosaic) |
+| `artifacts/training/experiments/experiment-B-30ep/weights/best.pt` | `experiment_b` (Optional) | **Stopped Early** | **17 / 30** | 8 | CPU | Original split; mosaic active across all 17 epochs (`seed=42`) |
+| `artifacts/training/experiments/grouped-split-yolov8n/weights/best.pt` | `grouped_yolov8n` (Optional) | Completed | **10 / 10** | 8 | CPU | **Video-grouped split** (0 shared video IDs, `mosaic=0.0`, `seed=42`, `1h 26m`) |
 
-> **Note:** Experiment B was gracefully stopped after 17 completed epochs out of 30 planned due to CPU compute duration (~3h 41m through Epoch 17). It is preserved as an optional evaluation candidate while Original Baseline remains the default.
+> **Note:** Original Baseline remains the active production default. Experiment B was gracefully stopped at Epoch 17/30 due to CPU duration, and `grouped_yolov8n` provides an unbiased zero-leakage benchmark trained exclusively on isolated video sequences.
 
 ---
 
 ## Model Evaluation
 
-Controlled rectangular validation (`imgsz=640`, `rect=True`, `iou=0.7`, `device=cpu`) across all 341 validation images and 374 object instances (`artifacts/evaluation/phase3_comparison/comparison_summary.json`):
+### Original Split Validation (`341` images, `374` instances)
+Controlled rectangular validation (`imgsz=640`, `rect=True`, `iou=0.7`, `device=cpu`, `artifacts/evaluation/phase3_comparison/comparison_summary.json`):
 
 | Metric | Baseline (`10 ep`) | Experiment B (`17/30 ep`) | Delta (Exp B − Baseline) |
 |---|---:|---:|---:|
@@ -148,7 +150,18 @@ Controlled rectangular validation (`imgsz=640`, `rect=True`, `iou=0.7`, `device=
 | **mAP@0.5** | 0.7959 | **0.8191** | +0.0232 |
 | **mAP@0.5:0.95** | 0.5492 | **0.5543** | +0.0051 |
 
-> **Evaluation Caveat:** These figures are **validation results on the original split**, not independent test results. Because 38 of 41 validation ROV video IDs overlap the training split, sequence-overlap inflation is possible. At `conf=0.25`, Experiment B reduces missed small objects (`11` vs `19`) but produces more false positives (`120` vs `89`); validation threshold calibration (`0.45–0.49`) lowers Experiment B FPs to `47–61` (`artifacts/evaluation/phase4_benchmark.json`). *(The `/api/v1/model-info` baseline fields retain `0.7941` / `0.5490` for API backwards compatibility.)*
+> **Original-Split Caveat:** Because 38 of 41 validation ROV video IDs overlap the training split in `artifacts/yolo_dataset/`, these scores do not reflect unseen-video generalization. At `conf=0.25`, Experiment B reduces missed small objects (`11` vs `19`) but increases false positives (`120` vs `89`); raising threshold to `0.45–0.49` lowers FPs to `47–61` (`artifacts/evaluation/phase4_benchmark.json`). *(The `/api/v1/model-info` baseline fields retain `0.7941` / `0.5490` for API backwards compatibility.)*
+
+### Zero-Leakage Video-Grouped Validation (`351` images across `16` videos, `374` instances)
+Independent evaluation (`artifacts/evaluation/grouped_split_comparison/grouped_comparison_summary.json`, `imgsz=640`, `rect=True`, `conf=0.25` error analysis):
+
+| Model | Provenance / Independence | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 | Small Obj Recall |
+|---|---|---:|---:|---:|---:|---:|
+| **`grouped_yolov8n` (`10 ep`)** | **Independent** (**0** shared video IDs) | **0.5772** | **0.5642** | **0.4681** | **0.2768** | **0.7483** (`110/147`) |
+| Original Baseline (`10 ep`) | *Non-independent (`350/351` images in orig train)* | *0.9182* | *0.8663* | *0.9103* | *0.6255* | *0.9252* |
+| Experiment B (`17 ep`) | *Non-independent (`350/351` images in orig train)* | *0.8936* | *0.8312* | *0.9162* | *0.6055* | *0.9456* |
+
+> Under strict zero-leakage evaluation on unseen ROV sequences, 10-epoch YOLOv8n achieves **mAP@0.5 = 0.4681** (`mAP@0.5:0.95 = 0.2768`) vs inflated original-split figures (`0.7959–0.8191`). See [docs/phase1_grouped_training.md](docs/phase1_grouped_training.md) for epoch-by-epoch progression and failure breakdown.
 
 ---
 
@@ -218,7 +231,7 @@ python -m ml_pipeline.video_inference --model artifacts/training/baseline-10ep/w
 | Method & Path | Purpose | Key Query / Form Parameters |
 |---|---|---|
 | `GET /api/v1/health` | Service status, checkpoint availability, device, and active threshold defaults | — |
-| `GET /api/v1/model-info` | Active checkpoint metrics (`YOLOv8n` baseline by default) and `available_models` catalog | `model_key` (`baseline` \| `experiment_b`) |
+| `GET /api/v1/model-info` | Active checkpoint metrics (`YOLOv8n` baseline by default) and `available_models` catalog | `model_key` (`baseline` \| `experiment_b` \| `grouped_yolov8n`) |
 | `GET /api/v1/analytics-summary` | Phase 2–4 evaluation, threshold calibration, ONNX benchmark, and split provenance JSON | — |
 | `GET /api/v1/samples` | Lists curated sample image and video assets | — |
 | `GET /api/v1/samples/{sample_id}/preview` | Serves curated sample image/video preview for the dashboard | `sample_id` path param |
@@ -295,7 +308,7 @@ node --check app/static/js/app.js
 node --check app/static/js/charts.js
 ```
 
-- **Latest Verified Automated Result:** **153 passed, 0 failed**, with one non-blocking `StarletteDeprecationWarning` from `fastapi.testclient` *(expanded from 151 tests at the end of Phase 6 after adding Module 4 analytics UI and H.264 faststart streaming regression tests)*.
+- **Latest Verified Automated Result:** **158 passed, 0 failed**, with one non-blocking `StarletteDeprecationWarning` from `fastapi.testclient` *(including 5 new grouped-split training & registry verification tests in `tests/test_grouped_training.py`)*.
 - **Frontend JS Syntax:** Passed (`exit 0`) for both `app/static/js/app.js` and `app/static/js/charts.js`.
 - **Browser Automation Status:** Automated Chrome DevTools testing was not completed because `DevToolsActivePort` was unavailable on the host; interactive browser confirmation should be performed manually at `http://127.0.0.1:8000/`.
 
@@ -304,7 +317,7 @@ node --check app/static/js/charts.js
 ## Limitations and Future Work
 
 1. **Single-Class Plastic Detection:** Both models detect only class `0: plastic`; `small`/`medium`/`large` labels are geometric post-processing descriptors based on bounding-box relative area.
-2. **Original Split Video-Sequence Overlap:** Existing checkpoints were trained on `artifacts/yolo_dataset/` where 38 of 41 validation ROV video IDs overlap the training split. Independent video-level generalization requires fresh training on `artifacts/yolo_dataset_video_grouped/`.
+2. **Original vs Video-Grouped Generalization Gap:** `baseline` and `experiment_b` were trained on `artifacts/yolo_dataset/` (where 38 of 41 validation video IDs overlap train). A zero-leakage 10-epoch YOLOv8n (`grouped_yolov8n`) trained cleanly on `artifacts/yolo_dataset_video_grouped/` achieves unbiased `mAP@0.5 = 0.4681` and continues rising at Epoch 10, showing longer training (`25–30` epochs) or GPU fine-tuning can improve large-object unseen-video recall.
 3. **Experiment B Early Stopping (`17/30` Epochs):** Experiment B was stopped early on CPU and exhibits more false positives at `conf=0.25` (`120` vs `89`), requiring higher operating confidence (`0.45–0.49`) or full completion.
 4. **CPU Inference Throughput:** CPU video throughput (~5.5–21.4 FPS on `480×270` synthetic clips depending on model warmth) is below real-time HD edge requirements; GPU execution (`DEVICE=cuda`) and integrating `artifacts/training/onnx/best.onnx` into FastAPI are planned next steps.
 
@@ -321,6 +334,7 @@ node --check app/static/js/charts.js
 - [Phase 3 Model Improvement (Experiment B)](docs/model_improvement.md)
 - [Phase 2 ONNX Optimization](docs/onnx_optimization.md)
 - [Phase 4 Model Integration & Grouped Split](docs/phase4_model_integration.md)
+- [Phase 1 (Retraining) Video-Grouped YOLOv8n Report](docs/phase1_grouped_training.md)
 - [Phase 5 Dashboard & Deployment Guide](docs/phase5_dashboard_deployment.md)
 - [Phase 6 Final Validation Report](docs/phase6_final_validation.md)
 - [UI/UX Redesign & Module 4 Analytics](docs/ui_ux_redesign.md)

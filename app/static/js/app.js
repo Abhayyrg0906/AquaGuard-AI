@@ -44,6 +44,21 @@ document.addEventListener('DOMContentLoaded', () => {
             relative_path: 'artifacts/training/experiments/experiment-B-30ep/weights/best.pt',
             notes: 'Stopped early at epoch 17; higher small-object recall, inspect at conf 0.45-0.49.',
         },
+        grouped_yolov8n: {
+            key: 'grouped_yolov8n',
+            label: 'Grouped-Split YOLOv8n (10 Epochs, Zero-Leakage)',
+            model_name: 'YOLOv8n (Video-Grouped Split)',
+            training_epochs: 10,
+            precision: 0.5772,
+            recall: 0.5642,
+            map50: 0.4681,
+            map50_95: 0.2768,
+            metrics_type: 'Video-Grouped Validation (10 Epochs, 0 Shared Videos)',
+            is_default: false,
+            available: true,
+            relative_path: 'artifacts/training/experiments/grouped-split-yolov8n/weights/best.pt',
+            notes: 'Fresh YOLOv8n trained on zero-leakage video-grouped TrashCan split (1,402 train / 351 val images, 0 shared video IDs).',
+        },
     };
 
     // Authoritative fallback analytics values matching artifacts/evaluation/*.json verbatim
@@ -251,6 +266,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function shortModelName(key) {
         if (key === 'experiment_b') return 'Experiment B (Ep 17)';
+        if (key === 'grouped_yolov8n') return 'Grouped YOLOv8n (Ep 10)';
         if (key === 'baseline') return 'Original Baseline (Ep 10)';
         const entry = state.availableModels[key];
         return (entry && entry.label) || key;

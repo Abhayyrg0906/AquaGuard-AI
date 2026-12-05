@@ -242,7 +242,12 @@ def process_video(
         
     s_path = Path(source_path)
     o_path = Path(output_path)
-    m_path = Path(model_path)
+
+    from ml_pipeline.config import normalize_model_key, resolve_model_checkpoint
+    if normalize_model_key(str(model_path)) is not None:
+        m_path, _ = resolve_model_checkpoint(str(model_path))
+    else:
+        m_path = Path(model_path)
     
     if not m_path.exists():
         raise FileNotFoundError(f"Model path does not exist: {m_path}")

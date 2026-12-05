@@ -1,0 +1,71 @@
+{
+  "experiment_name": "grouped-split-yolov8n",
+  "pilot_name": "grouped-split-pilot-2ep",
+  "dataset_yaml": "artifacts/yolo_dataset_video_grouped/dataset.yaml",
+  "dataset_provenance": {
+    "train_images": 1402,
+    "train_boxes": 1490,
+    "train_video_ids": 81,
+    "val_images": 351,
+    "val_boxes": 374,
+    "val_video_ids": 16,
+    "shared_video_ids": 0
+  },
+  "hardware": {
+    "cpu": "11th Gen Intel Core i7-1185G7 @ 3.00GHz (8 logical cores)",
+    "cuda_available": false,
+    "ram_gb": 31.39,
+    "device": "cpu"
+  },
+  "model": "yolov8n.pt",
+  "single_class": "plastic",
+  "imgsz": 640,
+  "batch": 8,
+  "workers": 2,
+  "seed": 42,
+  "deterministic": true,
+  "patience": 8,
+  "mosaic": 0.0,
+  "pilot_measured": {
+    "epochs": 2,
+    "total_duration": "18m 58s",
+    "seconds_per_epoch": 536.5,
+    "epoch_1": {
+      "val_box_loss": 2.09409,
+      "val_cls_loss": 5.75616,
+      "precision": 0.1986,
+      "recall": 0.31551,
+      "mAP50": 0.11985,
+      "mAP50-95": 0.05174
+    },
+    "epoch_2": {
+      "val_box_loss": 1.96804,
+      "val_cls_loss": 2.61771,
+      "precision": 0.30853,
+      "recall": 0.33957,
+      "mAP50": 0.23966,
+      "mAP50-95": 0.13122
+    },
+    "final_val_mAP50": 0.2385,
+    "final_val_mAP50-95": 0.1306
+  },
+  "runtime_estimates": {
+    "10_epochs_minutes": 90,
+    "15_epochs_minutes": 135,
+    "20_epochs_minutes": 180
+  },
+  "planned_full_epochs": 10,
+  "status": "completed_10_epochs",
+  "completed_run": {
+    "checkpoint": "artifacts/training/experiments/grouped-split-yolov8n/weights/best.pt",
+    "epochs_completed": 10,
+    "duration": "1h 26m 37s",
+    "val_precision": 0.5772,
+    "val_recall": 0.5642,
+    "val_map50": 0.4681,
+    "val_map50_95": 0.2768
+  },
+  "output_project": "artifacts/training/experiments",
+  "reproducible_command": "python -m ml_pipeline.train --data artifacts/yolo_dataset_video_grouped/dataset.yaml --model yolov8n.pt --epochs 10 --imgsz 640 --batch 8 --workers 2 --seed 42 --patience 8 --mosaic 0.0 --device cpu --project artifacts/training/experiments --name grouped-split-yolov8n",
+  "notes": "CPU-efficient reproducible configuration on non-overlapping video-ID-grouped TrashCan split; disables expensive 4-image mosaic on CPU while preserving standard scale/HSV/flip."
+}
