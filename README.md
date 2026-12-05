@@ -1,78 +1,333 @@
 # AquaGuard AI
 
-AI-Based Plastic Waste Detection in Water Bodies Using Computer Vision
+**AI-Based Floating Plastic Waste Detection, ROI Feature Extraction & Analytics Platform**
+
+![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)
+![YOLOv8n](https://img.shields.io/badge/YOLOv8n-Ultralytics-111F68)
+![OpenCV](https://img.shields.io/badge/OpenCV-4.11-5C3EE8?logo=opencv&logoColor=white)
+![Pytest](https://img.shields.io/badge/Pytest-153%20Passing-48B985)
+![License](https://img.shields.io/badge/License-MIT-blue)
+
+AquaGuard AI is an end-to-end computer vision system for detecting floating plastic debris in aquatic environments across images and video streams. It pairs **YOLOv8n** object detection with configurable checkpoint selection, optional post-detection classical ROI segmentation (Otsu + morphology), browser-compatible H.264 video rendering, and a dual-theme (**Dark / Light**) FastAPI research dashboard with Module 4 validation analytics.
+
+---
+
+## Table of Contents
+
+- [Project Overview](#project-overview)
+- [Dashboard Preview](#dashboard-preview)
+- [Key Features](#key-features)
+- [System Architecture](#system-architecture)
+- [Computer Vision Techniques](#computer-vision-techniques)
+- [Dataset](#dataset)
+- [Model Training](#model-training)
+- [Model Evaluation](#model-evaluation)
+- [Installation](#installation)
+- [Running the Application](#running-the-application)
+- [API Endpoints](#api-endpoints)
+- [Project Structure](#project-structure)
+- [Testing](#testing)
+- [Limitations and Future Work](#limitations-and-future-work)
+- [Documentation and Acknowledgements](#documentation-and-acknowledgements)
 
 ---
 
 ## Project Overview
 
-AquaGuard AI is a software system designed to automate the detection, localization, and classification of floating plastic waste in water bodies (rivers, oceans, lakes, and canals). By utilizing computer vision and machine learning models, the system processes image and video inputs to identify floating debris, helping environmental organizations, local authorities, and automated cleanup systems target pollution hotspots.
+Floating plastic waste in rivers, canals, harbors, and coastal waters poses severe ecological hazards while remaining difficult to monitor manually at scale. AquaGuard AI provides a reproducible ML pipeline and web monitoring workbench to:
+
+- Detect plastic waste objects (`class 0: plastic`) in still images and sequential video feeds on CPU.
+- Dynamically switch between the **Original Baseline** checkpoint (production default) and **Experiment B** (early-stopped candidate) with configurable confidence and NMS IoU thresholds.
+- Enrich bounding-box detections with optional post-detection Otsu ROI segmentation masks, shape geometry descriptors, and RGB/HSV color summaries.
+- Inspect model evaluation comparisons, confidence threshold calibration curves, and PyTorch vs ONNX CPU runtime benchmarks directly in the browser.
 
 ---
 
-## Planned Architecture
+## Dashboard Preview
 
-The project is structured as a multi-component system designed for scalability, ease of deployment, and high-performance inference:
+The screenshot directory [`docs/assets/screenshots/`](docs/assets/screenshots/README.md) is prepared for visual captures of the live FastAPI dashboard. Automated Chrome DevTools capture was unavailable in this environment (`DevToolsActivePort` not active), so no synthetic mockups were generated.
 
-```
-                  ┌────────────────────────────────────────┐
-                  │          React + TS Frontend           │
-                  │   (Dashboard, Analytics, Maps, UI)     │
-                  └───────────────────▲────────────────────┘
-                                      │  REST API
-                                      │  WebSockets
-                  ┌───────────────────▼────────────────────┐
-                  │            FastAPI Backend             │
-                  │      (Inference Service & Data API)    │
-                  └───────▲────────────────────────▲───────┘
-                          │ DB Connection          │ Run Inference
-                          │                        │ / Load Model
-  ┌───────────────────────▼───────┐        ┌───────▼───────────────────────┐
-  │      PostgreSQL Database      │        │       Python ML Pipeline      │
-  │ (Hotspots, Alerts, Analytics) │        │  (Model Training & Artifacts) │
-  └───────────────────────────────┘        └───────────────────────────────┘
-```
+| Screenshot Target | Description | Status |
+|---|---|---|
+| `docs/assets/screenshots/dashboard-overview.png` | Header, system health status, model selector, and workspace layout | Pending manual capture |
+| `docs/assets/screenshots/image-detection.png` | Image inference output with bounding boxes, confidence scores, and size categories | Pending manual capture |
+| `docs/assets/screenshots/video-analysis.png` | H.264 processed video playback with FPS, frame count, and latency telemetry | Pending manual capture |
+| `docs/assets/screenshots/model-analytics.png` | Module 4 KPI cards, grouped comparison bars, calibration lines, and ONNX chart | Pending manual capture |
+| `docs/assets/screenshots/dark-theme.png` | Default Dark palette (`#111820` canvas / `#43BFA5` accent) | Pending manual capture |
+| `docs/assets/screenshots/light-theme.png` | Light palette (`#F2F5F3` canvas / `#168C79` accent) toggled in header | Pending manual capture |
 
-### Components
-
-1. **Python ML Pipeline**
-   - Implements model training, evaluation, and exporting using modern deep learning/computer vision frameworks.
-   - Manages data ingestion, preprocessing, and augmentation.
-   - Integrates ML experiment tracking (e.g., MLflow, Weights & Biases) to monitor runs, hyperparameters, and artifacts.
-
-2. **FastAPI Backend**
-   - Serving layer exposing REST API endpoints for image/video upload and automated classification.
-   - Real-time notification endpoints (WebSockets) for incoming detections.
-   - Integrates with the database to log location coordinates, classification labels, timestamps, and confidence scores.
-
-3. **React + TypeScript Frontend**
-   - A dashboard featuring live tracking maps, charts showing pollution levels, hotspots, and historical trends.
-   - Image/video analysis interface where users can drag-and-drop media to preview detections in real time.
-
-4. **PostgreSQL Database**
-   - Storage for detection history, environmental metadata, geospatial data, and system configurations.
-
-5. **CI/CD & DevOps**
-   - **Docker:** Multi-stage container setup for easy local orchestrations (`docker-compose`) and production deployment.
-   - **GitHub Actions:** CI workflow to run linters, formatters, and automated testing suites across the stack.
+> See [docs/assets/screenshots/README.md](docs/assets/screenshots/README.md) for capture guidelines before embedding PNGs here.
 
 ---
 
-## Planned Directory Structure
+## Key Features
 
-Once development begins, the repository is planned to follow this structure:
+- **Underwater Plastic Waste Detection:** Single-class YOLOv8n detector tuned on aquatic debris imagery with relative-area geometric sizing (`small`, `medium`, `large`).
+- **Image Inference:** Drag-and-drop image upload or sample selection with instant input preview, annotated bounding boxes, confidence scores, and structured object tables.
+- **Video Inference:** Sequential OpenCV frame detection writing browser-compatible H.264 (`avc1`) MP4 streams with relocated `+faststart` (`moov` before `mdat`) metadata, duration display, seeking (`Range` 206), and FPS/latency telemetry.
+- **Baseline & Experiment B Selection:** Synchronized model selector across Image, Video, and Analytics tabs while preserving Original Baseline as the default checkpoint.
+- **CLAHE & Image Preprocessing:** Optional LAB-space CLAHE luminance enhancement, median denoising, sharpening, brightness/contrast tuning, and aspect-preserving letterboxing (`ml_pipeline/preprocessing.py`).
+- **Otsu Segmentation & Contour Extraction:** Optional post-detection ROI binary mask generation using Gaussian smoothing, Otsu thresholding, elliptical morphological opening/closing, contour extraction, and geometric/color feature extraction (`ml_pipeline/segmentation.py`, `ml_pipeline/features.py`).
+- **Performance Analytics (Module 4):** Theme-aware SVG charts comparing Baseline vs Experiment B rectangular validation metrics, confidence threshold calibration (`0.25–0.49`), and PyTorch vs ONNX CPU runtime benchmarks.
+- **Dark & Light Themes:** Anti-flash CSS-variable theme system (`#111820` dark default and `#F2F5F3` light mode) persisted via `localStorage`.
+- **Prediction History:** Browser `localStorage` session log (up to 50 runs) tracking timestamp, filename, model, thresholds, detections, and latency without retaining duplicate uploaded inputs on disk.
+- **FastAPI Backend:** REST API with Pydantic schemas, HTTP `400` validation for invalid thresholds or corrupt media, automatic temporary upload cleanup, and OpenAPI docs (`/docs`).
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart TB
+    UI["Research Dashboard (HTML5 / CSS3 / Vanilla JS + SVG Charts)"]
+    API["FastAPI Backend (app/main.py & app/schemas.py)"]
+    CFG["Config & Checkpoint Registry (ml_pipeline/config.py)"]
+    PREP["Module 1: Acquisition & Preprocessing (ml_pipeline/preprocessing.py)"]
+    YOLO_IMG["Module 3: YOLOv8n Image Inference (ml_pipeline/inference.py)"]
+    YOLO_VID["Module 3: YOLOv8n Video Inference + H.264 Faststart (ml_pipeline/video_inference.py)"]
+    SEG["Module 2 Optional Post-Detection: Otsu ROI Segmentation & Features"]
+
+    UI -->|"REST /api/v1/* & /media/*"| API
+    API --> CFG
+    API -->|"Image Metadata"| PREP
+    API -->|"Image Detection"| YOLO_IMG
+    API -->|"Video Stream"| YOLO_VID
+    YOLO_IMG -->|"Optional when enable_segmentation=true"| SEG
+```
+
+> **Pipeline Separation:** Module 2 (Otsu ROI segmentation and feature extraction) runs strictly *after* YOLOv8n bounding-box detection on detected crops when enabled—it is not a mandatory pre-processing dependency before YOLO inference.
+
+---
+
+## Computer Vision Techniques
+
+| Stage | Module | Techniques Implemented |
+|---|---|---|
+| **Preprocessing & Enhancement** | `ml_pipeline/preprocessing.py` | Header/format validation, RGB conversion, **LAB color space** split (`L` luminance channel), conservative **CLAHE**, **Median filtering** (`MedianFilter` denoising), **Image sharpening** (`ImageEnhance.Sharpness`), brightness/contrast adjustments, and **Letterbox resizing** (aspect-ratio preservation with padding) |
+| **Object Detection** | `ml_pipeline/inference.py`, `ml_pipeline/video_inference.py`, `ml_pipeline/onnx_inference.py` | **YOLOv8n** (`640×640` single-class `plastic` detection), **Non-Maximum Suppression (NMS)** (`iou=0.45` default), geometric relative-area sizing (`small` < 1%, `medium` 1–5%, `large` > 5%), and H.264 MP4 rendering with `moov` atom faststart |
+| **Post-Detection ROI Segmentation** | `ml_pipeline/segmentation.py` | Grayscale conversion, **Gaussian smoothing** (`cv2.GaussianBlur`), **Otsu thresholding** (`THRESH_BINARY + THRESH_OTSU`), border-aware foreground polarity check, **Morphological opening and closing** (`MORPH_ELLIPSE`), and **Contour extraction** (`cv2.findContours` with `RETR_EXTERNAL`) |
+| **Region Feature Extraction** | `ml_pipeline/features.py` | **Region feature extraction**: mask pixel area, contour area & perimeter, bounding aspect ratio, compactness, extent, solidity, and foreground mean **RGB / HSV** color descriptors |
+
+---
+
+## Dataset
+
+The detection dataset is derived from TrashCan 1.0 annotations filtered to category `plastic` (`class 0`). An audit (`ml_pipeline/audit.py`, `ml_pipeline/prepare_grouped_split.py`) identified video-sequence overlap in the upstream TrashCan frame split and produced a separate non-overlapping split:
+
+| Dataset Split | Train Images | Val Images | Total Images | Shared ROV Video IDs (`vid_XXXXXX`) | Notes |
+|---|---:|---:|---:|---:|---|
+| **Original Split** (`artifacts/yolo_dataset/`) | 1,412 (`1,490` boxes) | 341 (`374` boxes) | 1,753 | 38 of 41 val video IDs overlap train | Preserved untouched; **both existing checkpoints were trained on this split** |
+| **Grouped Split** (`artifacts/yolo_dataset_video_grouped/`) | 1,402 (`1,490` boxes, 81 videos) | 351 (`374` boxes, 16 videos) | 1,753 | **0** | Prepared separately for future unbiased training & evaluation |
+
+> **Important Provenance Note:** Both `Original Baseline` and `Experiment B` checkpoints were trained on the **original split** (`artifacts/yolo_dataset/`), not on the grouped split (`artifacts/yolo_dataset_video_grouped/`).
+
+---
+
+## Model Training
+
+Training runs used CPU transfer learning initialized from pretrained `yolov8n.pt` at `640×640` input resolution (`ml_pipeline/train.py`):
+
+| Checkpoint | Registry Key | Status | Epochs Completed / Planned | Batch Size | Device | Augmentation Notes |
+|---|---|---|---:|---:|---|---|
+| `artifacts/training/baseline-10ep/weights/best.pt` | `baseline` (Default) | Completed | **10 / 10** | 8 | CPU | Ultralytics default (`close_mosaic=10` disabled mosaic) |
+| `artifacts/training/experiments/experiment-B-30ep/weights/best.pt` | `experiment_b` (Optional) | **Stopped Early** | **17 / 30** | 8 | CPU | Mosaic active across all 17 completed epochs (`seed=42`) |
+
+> **Note:** Experiment B was gracefully stopped after 17 completed epochs out of 30 planned due to CPU compute duration (~3h 41m through Epoch 17). It is preserved as an optional evaluation candidate while Original Baseline remains the default.
+
+---
+
+## Model Evaluation
+
+Controlled rectangular validation (`imgsz=640`, `rect=True`, `iou=0.7`, `device=cpu`) across all 341 validation images and 374 object instances (`artifacts/evaluation/phase3_comparison/comparison_summary.json`):
+
+| Metric | Baseline (`10 ep`) | Experiment B (`17/30 ep`) | Delta (Exp B − Baseline) |
+|---|---:|---:|---:|
+| **Precision** | 0.8344 | **0.8595** | +0.0251 |
+| **Recall** | 0.6765 | **0.6979** | +0.0214 |
+| **mAP@0.5** | 0.7959 | **0.8191** | +0.0232 |
+| **mAP@0.5:0.95** | 0.5492 | **0.5543** | +0.0051 |
+
+> **Evaluation Caveat:** These figures are **validation results on the original split**, not independent test results. Because 38 of 41 validation ROV video IDs overlap the training split, sequence-overlap inflation is possible. At `conf=0.25`, Experiment B reduces missed small objects (`11` vs `19`) but produces more false positives (`120` vs `89`); validation threshold calibration (`0.45–0.49`) lowers Experiment B FPs to `47–61` (`artifacts/evaluation/phase4_benchmark.json`). *(The `/api/v1/model-info` baseline fields retain `0.7941` / `0.5490` for API backwards compatibility.)*
+
+---
+
+## Installation
+
+Setup instructions tested on Windows PowerShell with Python `3.14.7`:
+
+1. **Clone the repository:**
+   ```powershell
+   git clone https://github.com/Abhayyrg0906/AquaGuard-AI.git
+   cd AquaGuard-AI
+   ```
+
+2. **Create and activate a virtual environment:**
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   ```
+
+3. **Install dependencies:**
+   ```powershell
+   pip install -r requirements-current.txt
+   ```
+
+4. **Configure environment variables from `.env.example`:**
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+   Key defaults in `.env.example` (no private credentials required for local inference):
+   ```ini
+   API_HOST=0.0.0.0
+   API_PORT=8000
+   DEVICE=cpu
+   AQUAGUARD_MODEL=baseline
+   DEFAULT_CONFIDENCE_THRESHOLD=0.25
+   DEFAULT_IOU_THRESHOLD=0.45
+   YOLO_CONFIG_DIR=./.ultralytics
+   ```
+
+---
+
+## Running the Application
+
+Start the FastAPI web server from the repository root:
+
+```powershell
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+- **Dashboard UI:** `http://127.0.0.1:8000/`
+- **Interactive OpenAPI Docs:** `http://127.0.0.1:8000/docs`
+
+### Optional CLI Inference
+
+```powershell
+# Single-image inference
+python -m ml_pipeline.inference --model baseline --source artifacts/sample_data/new_test.jpg --output artifacts/predictions/annotated_test.jpg
+
+# Sequential video inference (H.264 + faststart MP4)
+python -m ml_pipeline.video_inference --model artifacts/training/baseline-10ep/weights/best.pt --source artifacts/sample_data/synthetic_test.mp4 --output artifacts/predictions/baseline-video.mp4 --device cpu
+```
+
+---
+
+## API Endpoints
+
+| Method & Path | Purpose | Key Query / Form Parameters |
+|---|---|---|
+| `GET /api/v1/health` | Service status, checkpoint availability, device, and active threshold defaults | — |
+| `GET /api/v1/model-info` | Active checkpoint metrics (`YOLOv8n` baseline by default) and `available_models` catalog | `model_key` (`baseline` \| `experiment_b`) |
+| `GET /api/v1/analytics-summary` | Phase 2–4 evaluation, threshold calibration, ONNX benchmark, and split provenance JSON | — |
+| `GET /api/v1/samples` | Lists curated sample image and video assets | — |
+| `GET /api/v1/samples/{sample_id}/preview` | Serves curated sample image/video preview for the dashboard | `sample_id` path param |
+| `POST /api/v1/predict/image` | Runs detection (+ optional Module 2 ROI segmentation) and cleans temporary uploads | `file` or `sample_id`/`sample_path`, `model_key`, `confidence` (`0.25`), `iou` (`0.45`), `enable_segmentation` (`true`) |
+| `POST /api/v1/predict/video` | Runs frame-by-frame detection, writes H.264 faststart MP4 to `/media/`, returns telemetry | `file` or `sample_id`/`sample_path`, `model_key`, `confidence` (`0.25`), `iou` (`0.45`) |
+
+### Example Requests
+
+```powershell
+# Check API health and active model metadata
+curl.exe -s http://127.0.0.1:8000/api/v1/health
+curl.exe -s "http://127.0.0.1:8000/api/v1/model-info?model_key=experiment_b"
+
+# Image inference with sample asset (or replace sample_id with -F "file=@path\to\image.jpg")
+curl.exe -X POST http://127.0.0.1:8000/api/v1/predict/image ^
+  -F "sample_id=sample_image_unseen" ^
+  -F "model_key=baseline" ^
+  -F "confidence=0.25" ^
+  -F "iou=0.45" ^
+  -F "enable_segmentation=true"
+
+# Video inference returning /media/annotated_video_*.mp4
+curl.exe -X POST http://127.0.0.1:8000/api/v1/predict/video ^
+  -F "sample_id=sample_video_1" ^
+  -F "model_key=baseline" ^
+  -F "confidence=0.25" ^
+  -F "iou=0.45"
+```
+
+---
+
+## Project Structure
 
 ```text
 AquaGuard-AI/
-├── .github/              # GitHub Actions workflows and templates
-├── backend/              # FastAPI application source code
-├── frontend/             # React + TypeScript application source code
-├── ml_pipeline/          # Python training scripts, data prep, and model exports
-├── tests/                # Core test suite (pytest, frontend tests)
-├── docker/               # Dockerfiles and orchestration files
-├── .env.example          # Environment variables template
-├── .gitignore            # Git exclusion rules
-├── LICENSE               # MIT License file
-├── CONTRIBUTING.md       # Contribution guidelines
-└── README.md             # Project documentation
+├── app/
+│   ├── main.py                        # FastAPI server, media mount & inference routes
+│   ├── schemas.py                     # Pydantic response & detection schemas
+│   ├── static/
+│   │   ├── css/style.css              # Dark/Light CSS-variable design system
+│   │   └── js/
+│   │       ├── app.js                 # Dashboard controller, uploads, history & video events
+│   │       └── charts.js              # Theme-aware SVG analytics charts
+│   └── templates/index.html           # 5-tab research workbench template
+├── ml_pipeline/
+│   ├── config.py                      # .env loader, YOLO_CONFIG_DIR & MODEL_REGISTRY
+│   ├── preprocessing.py               # Validation, metadata, LAB CLAHE, denoising, resize
+│   ├── inference.py                   # PlasticDetector image inference wrapper
+│   ├── video_inference.py             # Sequential video inference + H.264 faststart writer
+│   ├── segmentation.py                # Post-detection Otsu & morphological ROI masks
+│   ├── features.py                    # Geometric & RGB/HSV contour feature extraction
+│   ├── train.py / evaluate.py         # YOLOv8n training & validation scripts
+│   ├── augmentations.py               # Conservative underwater photometric preset
+│   ├── export_onnx.py / onnx_inference.py / benchmark_onnx.py
+│   ├── prepare_dataset.py / prepare_yolo.py / prepare_grouped_split.py
+│   └── audit.py / phase3_compare.py / phase4_benchmark.py
+├── tests/                             # Automated pytest unit & E2E API test suite
+├── docs/                              # Technical documentation & assets/screenshots/
+├── artifacts/                         # Checkpoints, ONNX model, datasets, evaluations & media
+├── .env.example                       # Public environment template
+├── pyproject.toml                     # Pytest configuration
+└── requirements-current.txt           # Verified Python package snapshot
 ```
+
+---
+
+## Testing
+
+Run the complete test suite and frontend JavaScript syntax check:
+
+```powershell
+python -m pytest -v
+node --check app/static/js/app.js
+node --check app/static/js/charts.js
+```
+
+- **Latest Verified Automated Result:** **153 passed, 0 failed**, with one non-blocking `StarletteDeprecationWarning` from `fastapi.testclient` *(expanded from 151 tests at the end of Phase 6 after adding Module 4 analytics UI and H.264 faststart streaming regression tests)*.
+- **Frontend JS Syntax:** Passed (`exit 0`) for both `app/static/js/app.js` and `app/static/js/charts.js`.
+- **Browser Automation Status:** Automated Chrome DevTools testing was not completed because `DevToolsActivePort` was unavailable on the host; interactive browser confirmation should be performed manually at `http://127.0.0.1:8000/`.
+
+---
+
+## Limitations and Future Work
+
+1. **Single-Class Plastic Detection:** Both models detect only class `0: plastic`; `small`/`medium`/`large` labels are geometric post-processing descriptors based on bounding-box relative area.
+2. **Original Split Video-Sequence Overlap:** Existing checkpoints were trained on `artifacts/yolo_dataset/` where 38 of 41 validation ROV video IDs overlap the training split. Independent video-level generalization requires fresh training on `artifacts/yolo_dataset_video_grouped/`.
+3. **Experiment B Early Stopping (`17/30` Epochs):** Experiment B was stopped early on CPU and exhibits more false positives at `conf=0.25` (`120` vs `89`), requiring higher operating confidence (`0.45–0.49`) or full completion.
+4. **CPU Inference Throughput:** CPU video throughput (~5.5–21.4 FPS on `480×270` synthetic clips depending on model warmth) is below real-time HD edge requirements; GPU execution (`DEVICE=cuda`) and integrating `artifacts/training/onnx/best.onnx` into FastAPI are planned next steps.
+
+---
+
+## Documentation and Acknowledgements
+
+### Project Documentation
+- [System Architecture](docs/project_architecture.md)
+- [Academic Modules Implementation](docs/module_implementation.md)
+- [Dataset Specification](docs/dataset.md)
+- [Model Architecture & Training Notes](docs/model.md)
+- [Baseline Model Evaluation](docs/model_evaluation.md)
+- [Phase 3 Model Improvement (Experiment B)](docs/model_improvement.md)
+- [Phase 2 ONNX Optimization](docs/onnx_optimization.md)
+- [Phase 4 Model Integration & Grouped Split](docs/phase4_model_integration.md)
+- [Phase 5 Dashboard & Deployment Guide](docs/phase5_dashboard_deployment.md)
+- [Phase 6 Final Validation Report](docs/phase6_final_validation.md)
+- [UI/UX Redesign & Module 4 Analytics](docs/ui_ux_redesign.md)
+- [Video Analysis Playback Fix](docs/video_playback_fix.md)
+- [Academic Demonstration Script](docs/demo_script.md)
+
+### Acknowledgements
+- **TrashCan 1.0 Dataset** for underwater marine debris imagery and bounding-box annotations.
+- **Ultralytics YOLOv8** for the detection architecture, training, and validation framework.
+- **FastAPI** and **OpenCV** for API serving, video encoding, and classical computer vision routines.

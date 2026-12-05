@@ -100,3 +100,4 @@ logs/
 *.temp
 /scratch/
 /artifacts/
+.ultralytics/
