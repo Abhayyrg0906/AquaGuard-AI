@@ -124,6 +124,9 @@ document.addEventListener('DOMContentLoaded', () => {
         analytics: FALLBACK_ANALYTICS,
         calibMode: 'pr',
         benchMode: 'image',
+        p4Split: 'grouped_val',
+        p4SweepMetric: 'f1',
+        p4RobustSeverity: 'severe',
     };
 
     // -------------------------------------------------------------------------
@@ -248,6 +251,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const metricsCheckpointPath = document.getElementById('metrics-checkpoint-path');
     const metricsNotes = document.getElementById('metrics-notes');
     const groupedSplitSummary = document.getElementById('grouped-split-summary');
+    const p4ProvenanceBanner = document.getElementById('p4-provenance-banner');
+    const p4ComparisonTbody = document.getElementById('p4-comparison-tbody');
+    const p4ErrorTbody = document.getElementById('p4-error-tbody');
+    const p4RobustnessDesc = document.getElementById('p4-robustness-desc');
 
     // -------------------------------------------------------------------------
     // Utilities
@@ -402,7 +409,162 @@ document.addEventListener('DOMContentLoaded', () => {
             const g = a.split_provenance.grouped_split;
             groupedSplitSummary.textContent = `${g.train_images} train / ${g.val_images} val images • ${g.shared_video_ids_count} shared video IDs`;
         }
+        renderPhase4EvaluationDashboard();
     }
+
+    function renderPhase4EvaluationDashboard() {
+        const p4 = state.analytics && state.analytics.phase4_evaluation;
+        if (!p4 || !window.AquaCharts) {
+            if (p4ComparisonTbody) p4ComparisonTbody.innerHTML = '<tr><td colspan="5">Phase 4 evaluation summary not generated yet.</td></tr>';
+            if (p4ErrorTbody) p4ErrorTbody.innerHTML = '<tr><td colspan="4">Run Phase 4 evaluation script to populate error summary.</td></tr>';
+            return;
+        }
+
+        const splitKey = state.p4Split === 'original_val' ? 'original_val' : 'grouped_val';
+        const splitData = (p4.split_evaluations && p4.split_evaluations[splitKey]) || {};
+        const sweeps = (p4.confidence_analysis && p4.confidence_analysis[splitKey]) || {};
+
+        if (p4ProvenanceBanner) {
+            p4ProvenanceBanner.innerHTML = splitKey === 'grouped_val'
+                ? '<strong>Grouped Val (351 Images, 16 Videos):</strong> Zero-leakage independent test for <code>Grouped YOLOv8n</code> only; <strong>Baseline &amp; Experiment B</strong> overlap 350/351 images in <code>original_train</code> (non-independent).'
+                : '<strong>Original Val (341 Images, 41 Videos):</strong> Contaminated for all 3 models — Baseline/Exp B overlap 330/341 images (38 videos) and Grouped YOLOv8n overlaps 261/341 images (32 videos).';
+        }
+
+        const bVal = (splitData.baseline && splitData.baseline.ultralytics_rect_val) || {};
+        const eVal = (splitData.experiment_b && splitData.experiment_b.ultralytics_rect_val) || {};
+        const gVal = (splitData.grouped_yolov8n && splitData.grouped_yolov8n.ultralytics_rect_val) || {};
+
+        window.AquaCharts.renderPhase4ThreeModelBars('chart-p4-split-metrics', 'legend-p4-split-metrics', [
+            { label: 'Precision', baseline: bVal.precision || 0, experiment_b: eVal.precision || 0, grouped_yolov8n: gVal.precision || 0 },
+            { label: 'Recall', baseline: bVal.recall || 0, experiment_b: eVal.recall || 0, grouped_yolov8n: gVal.recall || 0 },
+            { label: 'mAP@0.5', baseline: bVal.mAP50 || 0, experiment_b: eVal.mAP50 || 0, grouped_yolov8n: gVal.mAP50 || 0 },
+            { label: 'mAP@0.5:0.95', baseline: bVal['mAP50-95'] || 0, experiment_b: eVal['mAP50-95'] || 0, grouped_yolov8n: gVal['mAP50-95'] || 0 },
+        ]);
+
+        window.AquaCharts.renderPhase4SweepChart('chart-p4-conf-sweep', 'legend-p4-conf-sweep', sweeps, state.p4SweepMetric);
+
+        const bSz = (splitData.baseline && splitData.baseline.standardized_conf_025 && splitData.baseline.standardized_conf_025.size_metrics) || {};
+        const eSz = (splitData.experiment_b && splitData.experiment_b.standardized_conf_025 && splitData.experiment_b.standardized_conf_025.size_metrics) || {};
+        const gSz = (splitData.grouped_yolov8n && splitData.grouped_yolov8n.standardized_conf_025 && splitData.grouped_yolov8n.standardized_conf_025.size_metrics) || {};
+        window.AquaCharts.renderPhase4ThreeModelBars('chart-p4-size-metrics', 'legend-p4-size-metrics', [
+            { label: 'Small (<1%)', baseline: bSz.small?.recall || 0, experiment_b: eSz.small?.recall || 0, grouped_yolov8n: gSz.small?.recall || 0 },
+            { label: 'Medium (1–5%)', baseline: bSz.medium?.recall || 0, experiment_b: eSz.medium?.recall || 0, grouped_yolov8n: gSz.medium?.recall || 0 },
+            { label: 'Large (>5%)', baseline: bSz.large?.recall || 0, experiment_b: eSz.large?.recall || 0, grouped_yolov8n: gSz.large?.recall || 0 },
+        ]);
+
+        const vSteady = (p4.video_tracking_evaluation && p4.video_tracking_evaluation.steady_state) || {};
+        window.AquaCharts.renderPhase4ThreeModelBars('chart-p4-speed', 'legend-p4-speed', [
+            {
+                label: 'Image FPS',
+                baseline: splitData.baseline?.fps || 0,
+                experiment_b: splitData.experiment_b?.fps || 0,
+                grouped_yolov8n: splitData.grouped_yolov8n?.fps || 0,
+            },
+            {
+                label: 'Video ByteTrack FPS',
+                baseline: vSteady.baseline_tracking?.processing_fps || 0,
+                experiment_b: vSteady.experiment_b_tracking?.processing_fps || 0,
+                grouped_yolov8n: vSteady.grouped_yolov8n_tracking?.processing_fps || 0,
+            },
+        ], { isPercent: false, unit: 'FPS' });
+
+        // Robustness bar chart
+        const rob = p4.robustness || {};
+        const byModel = rob.by_model || {};
+        if (p4RobustnessDesc && rob.sample_count) {
+            p4RobustnessDesc.textContent = `F1 score across ${rob.sample_count} grouped-val images (seed=${rob.seed || 42}, conf=0.25, severity=${state.p4RobustSeverity}).`;
+        }
+        const shortTransform = {
+            clean: 'Clean',
+            reduced_brightness: 'Low Light',
+            increased_brightness: 'Bright',
+            reduced_contrast: 'Low Contrast',
+            gaussian_noise: 'Noise',
+            motion_blur: 'Motion Blur',
+            gaussian_blur: 'Gauss Blur',
+            color_distortion: 'Color Shift',
+            haze: 'Haze',
+        };
+        const baseRows = (byModel.baseline || []).filter(r => r.transform === 'clean' || r.severity === state.p4RobustSeverity);
+        const robGroups = baseRows.map(r => {
+            const findF1 = mKey => {
+                const match = (byModel[mKey] || []).find(x => x.transform === r.transform && x.severity === r.severity);
+                return match ? match.f1 : 0;
+            };
+            return {
+                label: shortTransform[r.transform] || r.transform,
+                baseline: findF1('baseline'),
+                experiment_b: findF1('experiment_b'),
+                grouped_yolov8n: findF1('grouped_yolov8n'),
+            };
+        });
+        window.AquaCharts.renderPhase4ThreeModelBars('chart-p4-robustness', 'legend-p4-robustness', robGroups);
+
+        // Comparison & Error Tables
+        const order = [
+            { key: 'baseline', label: 'Original Baseline' },
+            { key: 'experiment_b', label: 'Experiment B (17ep)' },
+            { key: 'grouped_yolov8n', label: 'Grouped YOLOv8n' },
+        ];
+        if (p4ComparisonTbody) {
+            p4ComparisonTbody.innerHTML = order.map(o => {
+                const row = splitData[o.key] || {};
+                const rv = row.ultralytics_rect_val || {};
+                const indep = row.independent_on_split === true;
+                const badge = indep
+                    ? '<span class="status-pill default-pill">Independent</span>'
+                    : '<span class="status-pill partial-pill">Overlap / Non-Indep</span>';
+                const fmtPct = v => (typeof v === 'number' ? `${(v * 100).toFixed(2)}%` : '—');
+                return `<tr>
+                    <td><strong>${escapeHtml(o.label)}</strong></td>
+                    <td>${badge}</td>
+                    <td class="coord-cell">${fmtPct(rv.precision)} / ${fmtPct(rv.recall)}</td>
+                    <td class="coord-cell">${fmtPct(rv.mAP50)}</td>
+                    <td class="coord-cell">${fmtPct(rv['mAP50-95'])}</td>
+                </tr>`;
+            }).join('');
+        }
+        if (p4ErrorTbody) {
+            p4ErrorTbody.innerHTML = order.map(o => {
+                const st = (splitData[o.key] && splitData[o.key].standardized_conf_025) || {};
+                const sm = st.size_metrics || {};
+                const f1Pct = typeof st.f1 === 'number' ? `${(st.f1 * 100).toFixed(2)}%` : '—';
+                return `<tr>
+                    <td><strong>${escapeHtml(o.label)}</strong></td>
+                    <td class="coord-cell">${st.tp ?? 0} / ${st.fp ?? 0} / ${st.fn ?? 0}</td>
+                    <td class="confidence-cell">${f1Pct}</td>
+                    <td class="coord-cell">${sm.small?.fn ?? 0} / ${sm.medium?.fn ?? 0} / ${sm.large?.fn ?? 0}</td>
+                </tr>`;
+            }).join('');
+        }
+    }
+
+    document.querySelectorAll('[data-p4-split]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('[data-p4-split]').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            state.p4Split = btn.dataset.p4Split;
+            renderPhase4EvaluationDashboard();
+        });
+    });
+
+    document.querySelectorAll('[data-p4-sweep]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('[data-p4-sweep]').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            state.p4SweepMetric = btn.dataset.p4Sweep;
+            renderPhase4EvaluationDashboard();
+        });
+    });
+
+    document.querySelectorAll('[data-p4-sev]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('[data-p4-sev]').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            state.p4RobustSeverity = btn.dataset.p4Sev;
+            renderPhase4EvaluationDashboard();
+        });
+    });
 
     function renderModelComparisonTable(p3Rect) {
         if (!modelComparisonTbody || !p3Rect) return;
@@ -469,21 +631,24 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!info) return;
         const key = info.active_model_key || state.selectedModelKey;
         const isBaseline = key === 'baseline';
+        const isGrouped = key === 'grouped_yolov8n';
         const p3Rect = state.analytics?.phase3_comparison?.validation_rect_true;
         const delta = p3Rect?.delta;
 
         if (metricsTitle) {
-            metricsTitle.textContent = isBaseline
-                ? 'Verified Baseline Model Evaluation'
-                : 'Experiment B Model Validation Profile (17/30 Epochs)';
+            if (isBaseline) metricsTitle.textContent = 'Verified Baseline Model Evaluation';
+            else if (isGrouped) metricsTitle.textContent = 'Grouped-Split YOLOv8n Evaluation (10 Epochs, Zero-Leakage)';
+            else metricsTitle.textContent = 'Experiment B Model Validation Profile (17/30 Epochs)';
         }
         if (metricsSubtitle) {
-            metricsSubtitle.textContent = isBaseline
-                ? 'YOLOv8n production default across 341 validation images (374 instances); see Phase 3 comparison and Phase 4 calibration below.'
-                : 'Partially trained Experiment B candidate (stopped at Epoch 17/30 on CPU); deltas reflect identical Phase 3 rect=True validation vs Baseline.';
+            if (isBaseline) metricsSubtitle.textContent = 'YOLOv8n production default across 341 validation images (374 instances); see Phase 3 comparison and Phase 4 evaluation below.';
+            else if (isGrouped) metricsSubtitle.textContent = 'Fresh YOLOv8n trained cleanly on artifacts/yolo_dataset_video_grouped/ (0 shared ROV video IDs).';
+            else metricsSubtitle.textContent = 'Partially trained Experiment B candidate (stopped at Epoch 17/30 on CPU); deltas reflect identical Phase 3 rect=True validation vs Baseline.';
         }
         if (metricsStatusBadge) {
-            metricsStatusBadge.textContent = isBaseline ? 'Status: Baseline Default' : 'Status: Experiment B (17/30 Epochs)';
+            if (isBaseline) metricsStatusBadge.textContent = 'Status: Baseline Default';
+            else if (isGrouped) metricsStatusBadge.textContent = 'Status: Grouped Split (10 Epochs)';
+            else metricsStatusBadge.textContent = 'Status: Experiment B (17/30 Epochs)';
         }
         if (metricPrecision && info.precision != null) metricPrecision.textContent = `${(info.precision * 100).toFixed(2)}%`;
         if (metricRecall && info.recall != null) metricRecall.textContent = `${(info.recall * 100).toFixed(2)}%`;
@@ -507,9 +672,9 @@ document.addEventListener('DOMContentLoaded', () => {
         setDelta(kpiDeltaMap5095, delta?.['mAP50-95']);
 
         if (metricsEpochs && info.training_epochs != null) {
-            metricsEpochs.textContent = isBaseline
-                ? `${info.training_epochs} / 10 Epochs (CPU)`
-                : `${info.training_epochs} / 30 Epochs (Stopped Early)`;
+            if (isBaseline) metricsEpochs.textContent = `${info.training_epochs} / 10 Epochs (CPU)`;
+            else if (isGrouped) metricsEpochs.textContent = `${info.training_epochs} / 10 Epochs (Video-Grouped CPU)`;
+            else metricsEpochs.textContent = `${info.training_epochs} / 30 Epochs (Stopped Early)`;
         }
         if (metricsDevice && info.device) {
             metricsDevice.textContent = info.device;
@@ -578,6 +743,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     calibration_disclaimer: analyticsPayload.calibration_disclaimer || FALLBACK_ANALYTICS.calibration_disclaimer,
                     onnx_benchmark: analyticsPayload.onnx_benchmark || FALLBACK_ANALYTICS.onnx_benchmark,
                     split_provenance: analyticsPayload.split_provenance || FALLBACK_ANALYTICS.split_provenance,
+                    phase4_evaluation: analyticsPayload.phase4_evaluation || null,
                 };
             }
 

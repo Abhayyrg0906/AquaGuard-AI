@@ -6,7 +6,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)
 ![YOLOv8n](https://img.shields.io/badge/YOLOv8n-Ultralytics-111F68)
 ![OpenCV](https://img.shields.io/badge/OpenCV-4.11-5C3EE8?logo=opencv&logoColor=white)
-![Pytest](https://img.shields.io/badge/Pytest-172%20Passing-48B985)
+![Pytest](https://img.shields.io/badge/Pytest-178%20Passing-48B985)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
 AquaGuard AI is an end-to-end computer vision system for detecting floating plastic debris in aquatic environments across images and video streams. It pairs **YOLOv8n** object detection with configurable checkpoint selection, optional post-detection classical ROI segmentation (Otsu + morphology), browser-compatible H.264 video rendering, and a dual-theme (**Dark / Light**) FastAPI research dashboard with Module 4 validation analytics.
@@ -69,7 +69,7 @@ The screenshot directory [`docs/assets/screenshots/`](docs/assets/screenshots/RE
 - **Multi-Checkpoint Selection:** Synchronized model selector across Image, Video, and Analytics tabs (`baseline` default, optional `experiment_b`, and zero-leakage `grouped_yolov8n`).
 - **CLAHE & Image Preprocessing:** Optional LAB-space CLAHE luminance enhancement, median denoising, sharpening, brightness/contrast tuning, and aspect-preserving letterboxing (`ml_pipeline/preprocessing.py`).
 - **Otsu Segmentation & Contour Extraction:** Optional post-detection ROI binary mask generation using Gaussian smoothing, Otsu thresholding, elliptical morphological opening/closing, contour extraction, and geometric/color feature extraction (`ml_pipeline/segmentation.py`, `ml_pipeline/features.py`).
-- **Performance Analytics (Module 4):** Theme-aware SVG charts comparing Baseline vs Experiment B rectangular validation metrics, confidence threshold calibration (`0.25–0.49`), and PyTorch vs ONNX CPU runtime benchmarks.
+- **Performance & Robustness Analytics (Module 4 + Phase 4):** Theme-aware SVG charts for separated-split model comparisons, `0.10–0.80` confidence threshold sweeps, object size breakdowns, 8-transform underwater pixel robustness stress tests, and PyTorch vs ONNX CPU runtime benchmarks.
 - **Dark & Light Themes:** Anti-flash CSS-variable theme system (`#111820` dark default and `#F2F5F3` light mode) persisted via `localStorage`.
 - **Prediction History:** Browser `localStorage` session log (up to 50 runs) tracking timestamp, filename, model, thresholds, detections, and latency without retaining duplicate uploaded inputs on disk.
 - **FastAPI Backend:** REST API with Pydantic schemas, HTTP `400` validation for invalid thresholds or corrupt media, automatic temporary upload cleanup, and OpenAPI docs (`/docs`).
@@ -161,7 +161,7 @@ Independent evaluation (`artifacts/evaluation/grouped_split_comparison/grouped_c
 | Original Baseline (`10 ep`) | *Non-independent (`350/351` images in orig train)* | *0.9182* | *0.8663* | *0.9103* | *0.6255* | *0.9252* |
 | Experiment B (`17 ep`) | *Non-independent (`350/351` images in orig train)* | *0.8936* | *0.8312* | *0.9162* | *0.6055* | *0.9456* |
 
-> Under strict zero-leakage evaluation on unseen ROV sequences, 10-epoch YOLOv8n achieves **mAP@0.5 = 0.4681** (`mAP@0.5:0.95 = 0.2768`) vs inflated original-split figures (`0.7959–0.8191`). See [docs/phase1_grouped_training.md](docs/phase1_grouped_training.md) for epoch-by-epoch progression and failure breakdown.
+> Under strict zero-leakage evaluation on unseen ROV sequences, 10-epoch YOLOv8n achieves **mAP@0.5 = 0.4681** (`mAP@0.5:0.95 = 0.2768`) vs inflated original-split figures (`0.7959–0.8191`). Across both splits (`97` total TrashCan ROV videos), `96` were seen by either `original_train` or `grouped_train` (leaving only `vid_000130`, 1 image, globally unseen), so new external footage is required for a fair 3-model comparison. See [docs/phase1_grouped_training.md](docs/phase1_grouped_training.md) and [docs/phase4_model_evaluation.md](docs/phase4_model_evaluation.md) for full confidence sweeps, object-size recall, and 8-transform underwater robustness results.
 
 ---
 
@@ -294,7 +294,9 @@ AquaGuard-AI/
 │   ├── augmentations.py               # Conservative underwater photometric preset
 │   ├── export_onnx.py / onnx_inference.py / benchmark_onnx.py
 │   ├── prepare_dataset.py / prepare_yolo.py / prepare_grouped_split.py
-│   └── audit.py / phase3_compare.py / phase4_benchmark.py
+│   ├── audit.py / phase3_compare.py / phase4_benchmark.py
+│   ├── robustness.py                  # Pixel-only underwater perturbation stress transforms
+│   └── phase4_evaluate.py             # Comprehensive 3-model evaluation & CSV/JSON exports
 ├── tests/                             # Automated pytest unit & E2E API test suite
 ├── docs/                              # Technical documentation & assets/screenshots/
 ├── artifacts/                         # Checkpoints, ONNX model, datasets, evaluations & media
@@ -315,7 +317,7 @@ node --check app/static/js/app.js
 node --check app/static/js/charts.js
 ```
 
-- **Latest Verified Automated Result:** **172 passed, 0 failed**, with one non-blocking `StarletteDeprecationWarning` from `fastapi.testclient` *(including 7 Phase 3 analytics & exportable report tests in `tests/test_analytics_export.py`)*.
+- **Latest Verified Automated Result:** **178 passed, 0 failed**, with one non-blocking `StarletteDeprecationWarning` from `fastapi.testclient` *(including 6 Phase 4 comprehensive evaluation & robustness tests in `tests/test_phase4_comprehensive.py`)*.
 - **Frontend JS Syntax:** Passed (`exit 0`) for both `app/static/js/app.js` and `app/static/js/charts.js`.
 - **Browser Automation Status:** Automated Chrome DevTools testing was not completed because `DevToolsActivePort` was unavailable on the host; interactive browser confirmation should be performed manually at `http://127.0.0.1:8000/`.
 
@@ -344,6 +346,7 @@ node --check app/static/js/charts.js
 - [Phase 1 (Retraining) Video-Grouped YOLOv8n Report](docs/phase1_grouped_training.md)
 - [Phase 2 Video Object Tracking (ByteTrack)](docs/phase2_video_object_tracking.md)
 - [Phase 3 Advanced Analytics & Exportable Reports](docs/phase3_advanced_analytics.md)
+- [Phase 4 Comprehensive Model Evaluation & Robustness](docs/phase4_model_evaluation.md)
 - [Phase 5 Dashboard & Deployment Guide](docs/phase5_dashboard_deployment.md)
 - [Phase 6 Final Validation Report](docs/phase6_final_validation.md)
 - [UI/UX Redesign & Module 4 Analytics](docs/ui_ux_redesign.md)

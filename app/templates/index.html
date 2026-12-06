@@ -838,10 +838,146 @@
                                     <li><strong>Original Split Video Overlap</strong><span>38 of 41 validation ROV video IDs overlap train sequences</span></li>
                                     <li><strong>Non-Overlapping Grouped Split Ready</strong><span class="code-path">artifacts/yolo_dataset_video_grouped/</span></li>
                                     <li><strong>Grouped Split Integrity</strong><span id="grouped-split-summary">1,402 train / 351 val images • 0 shared video IDs</span></li>
-                                    <li><strong>Generalization Status</strong><span>Existing checkpoints have NOT been trained on the grouped split yet</span></li>
+                                    <li><strong>Generalization Status</strong><span>Only 1 video (<code>vid_000130</code>) is unseen across all 3 models locally; external footage needed for fair 3-model ranking</span></li>
                                 </ul>
                             </div>
                         </details>
+                    </div>
+
+                    <!-- G. Phase 4 Comprehensive Evaluation & Underwater Robustness Suite -->
+                    <div class="metrics-header-card p4-section-header" id="p4-eval-section">
+                        <div>
+                            <h2>Phase 4: Comprehensive 3-Model Evaluation &amp; Underwater Robustness</h2>
+                            <p>Separated split evaluation, <code>0.10–0.80</code> confidence sweep, object-size breakdown, pixel perturbations, and video speed comparison (<code>Baseline</code> preserved as default).</p>
+                        </div>
+                        <div class="segmented-control" role="group" aria-label="Validation split view">
+                            <button type="button" class="seg-btn active" data-p4-split="grouped_val">Grouped Val (351)</button>
+                            <button type="button" class="seg-btn" data-p4-split="original_val">Original Val (341)</button>
+                        </div>
+                    </div>
+
+                    <div class="chart-note-bar warning-note" id="p4-provenance-banner">
+                        <strong>Provenance Disclosure:</strong> On <code>Grouped Val (351)</code>, only <code>Grouped YOLOv8n</code> has 0% video overlap; Baseline &amp; Experiment B overlap 350/351 images from <code>original_train</code>. Do not treat cross-split scores as a fair 3-model ranking.
+                    </div>
+
+                    <div class="analytics-two-col">
+                        <div class="chart-panel">
+                            <div class="chart-panel-header">
+                                <div>
+                                    <h3>3-Model Split Metrics (Separate Splits)</h3>
+                                    <p class="chart-panel-desc">Ultralytics <code>rect=True</code> validation metrics on the selected validation split.</p>
+                                </div>
+                            </div>
+                            <div class="chart-canvas-wrap" id="chart-p4-split-metrics" role="img"
+                                aria-label="Grouped bar chart of Precision, Recall, mAP@0.5, and mAP@0.5:0.95 for all 3 models."></div>
+                            <div class="chart-legend" id="legend-p4-split-metrics"></div>
+                        </div>
+
+                        <div class="chart-panel">
+                            <div class="chart-panel-header">
+                                <div>
+                                    <h3>Confidence Sweep (0.10 – 0.80)</h3>
+                                    <p class="chart-panel-desc">10-point curve evaluated at <code>nms_iou=0.45</code>, <code>match_iou=0.50</code>.</p>
+                                </div>
+                                <div class="segmented-control" role="group" aria-label="Phase 4 confidence sweep metric">
+                                    <button type="button" class="seg-btn active" data-p4-sweep="f1">F1</button>
+                                    <button type="button" class="seg-btn" data-p4-sweep="precision">Precision</button>
+                                    <button type="button" class="seg-btn" data-p4-sweep="recall">Recall</button>
+                                </div>
+                            </div>
+                            <div class="chart-canvas-wrap" id="chart-p4-conf-sweep" role="img"
+                                aria-label="Line chart of F1, Precision, or Recall from confidence 0.10 to 0.80 across all 3 models."></div>
+                            <div class="chart-legend" id="legend-p4-conf-sweep"></div>
+                        </div>
+                    </div>
+
+                    <div class="analytics-two-col">
+                        <div class="chart-panel">
+                            <div class="chart-panel-header">
+                                <div>
+                                    <h3>Object Size Recall Breakdown</h3>
+                                    <p class="chart-panel-desc">Small (<code>&lt;1%</code>), Medium (<code>1–5%</code>), and Large (<code>&gt;5%</code>) recall at <code>conf=0.25</code>.</p>
+                                </div>
+                            </div>
+                            <div class="chart-canvas-wrap" id="chart-p4-size-metrics" role="img"
+                                aria-label="Bar chart of small, medium, and large object recall across all 3 models."></div>
+                            <div class="chart-legend" id="legend-p4-size-metrics"></div>
+                        </div>
+
+                        <div class="chart-panel">
+                            <div class="chart-panel-header">
+                                <div>
+                                    <h3>Inference Speed Comparison (CPU)</h3>
+                                    <p class="chart-panel-desc">Mean image FPS vs steady-state ByteTrack video throughput.</p>
+                                </div>
+                            </div>
+                            <div class="chart-canvas-wrap" id="chart-p4-speed" role="img"
+                                aria-label="Bar chart comparing image and video FPS across all 3 models on CPU."></div>
+                            <div class="chart-legend" id="legend-p4-speed"></div>
+                        </div>
+                    </div>
+
+                    <div class="chart-panel">
+                        <div class="chart-panel-header">
+                            <div>
+                                <h3>Underwater Pixel Robustness Stress Test</h3>
+                                <p class="chart-panel-desc" id="p4-robustness-desc">F1 score under Clean baseline and 8 controlled pixel transformations (fixed seed).</p>
+                            </div>
+                            <div class="segmented-control" role="group" aria-label="Robustness severity toggle">
+                                <button type="button" class="seg-btn" data-p4-sev="mild">Mild</button>
+                                <button type="button" class="seg-btn active" data-p4-sev="severe">Severe</button>
+                            </div>
+                        </div>
+                        <div class="chart-canvas-wrap" id="chart-p4-robustness" role="img"
+                            aria-label="Bar chart comparing model F1 scores across clean and degraded underwater visual conditions."></div>
+                        <div class="chart-legend" id="legend-p4-robustness"></div>
+                    </div>
+
+                    <div class="analytics-two-col">
+                        <div class="chart-panel">
+                            <div class="chart-panel-header">
+                                <div>
+                                    <h3>Standardized Split Comparison Table</h3>
+                                    <p class="chart-panel-desc">Ultralytics <code>rect=True</code> metrics with explicit split-independence status.</p>
+                                </div>
+                            </div>
+                            <div class="detections-table-container">
+                                <table class="detections-table comparison-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Model</th>
+                                            <th>Split Independence</th>
+                                            <th>P / R</th>
+                                            <th>mAP@0.5</th>
+                                            <th>mAP@0.5:0.95</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="p4-comparison-tbody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="chart-panel">
+                            <div class="chart-panel-header">
+                                <div>
+                                    <h3>Error-Analysis Summary (<code>conf=0.25</code>)</h3>
+                                    <p class="chart-panel-desc">True positives, false positives, false negatives, and missed objects by size.</p>
+                                </div>
+                            </div>
+                            <div class="detections-table-container">
+                                <table class="detections-table comparison-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Model</th>
+                                            <th>TP / FP / FN</th>
+                                            <th>F1</th>
+                                            <th>Missed (S / M / L)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="p4-error-tbody"></tbody>
+                                </table>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>

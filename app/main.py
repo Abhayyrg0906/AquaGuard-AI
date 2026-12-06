@@ -407,6 +407,7 @@ async def get_analytics_summary():
     phase4_bench = _read_json(eval_dir / "phase4_benchmark.json")
     onnx_bench = _read_json(eval_dir / "onnx_benchmark.json")
     grouped_split = _read_json(eval_dir / "phase4_grouped_split_report.json")
+    phase4_eval = _read_json(eval_dir / "phase4" / "phase4_evaluation_summary.json")
 
     return {
         "phase3_comparison": phase3,
@@ -417,6 +418,7 @@ async def get_analytics_summary():
             "source_split": grouped_split.get("leakage_investigation", {}).get("source_split") if grouped_split else None,
             "grouped_split": grouped_split.get("grouped_split", {}).get("split_audit") if grouped_split else None,
         } if grouped_split else None,
+        "phase4_evaluation": phase4_eval,
     }
 
 

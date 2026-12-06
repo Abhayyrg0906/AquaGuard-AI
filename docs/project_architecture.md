@@ -64,4 +64,5 @@ AquaGuard AI is a modular computer vision system for detecting and analyzing flo
 ### 2.4 Data Artifacts & Split Provenance
 - `artifacts/yolo_dataset/`: Original TrashCan-derived YOLO split (`1,412` train / `341` val images, `374` val instances). Both `baseline` and `experiment_b` were trained on this split.
 - `artifacts/yolo_dataset_video_grouped/`: Non-overlapping ROV video-ID-grouped split (`1,402` train / `351` val images, `0` shared video IDs) created via `ml_pipeline/prepare_grouped_split.py` for unbiased future retraining.
+- `artifacts/evaluation/phase4/`: Comprehensive 3-model evaluation suite (`ml_pipeline/phase4_evaluate.py`, `ml_pipeline/robustness.py`), separated-split metrics, threshold sweeps, robustness tests, and error overlays displayed in Tab 5 (`GET /api/v1/analytics-summary`).
 - `artifacts/training/onnx/best.onnx`: ONNX export of the baseline checkpoint benchmarked in Phase 2.

@@ -800,6 +800,202 @@ window.AquaCharts = (() => {
         wrap.appendChild(svg);
     }
 
+    // -------------------------------------------------------------------------
+    // Phase 4 Comprehensive Evaluation Charts (3-Model Theme-Aware)
+    // -------------------------------------------------------------------------
+    function renderPhase4ThreeModelBars(containerId, legendId, groups, options = {}) {
+        const wrap = document.getElementById(containerId);
+        const legendEl = document.getElementById(legendId);
+        if (!wrap) return;
+        if (!Array.isArray(groups) || groups.length === 0) {
+            if (legendEl) legendEl.innerHTML = '';
+            renderEmptyChartState(wrap, 'Run Phase 4 evaluation suite to populate multi-model comparison charts.');
+            return;
+        }
+
+        const t = getThemeTokens();
+        const isPercent = options.isPercent !== false;
+        const unit = options.unit || (isPercent ? '%' : '');
+        const maxVal = options.maxVal || (isPercent ? 1.0 : Math.max(1, ...groups.flatMap(g => [g.baseline || 0, g.experiment_b || 0, g.grouped_yolov8n || 0])) * 1.15);
+
+        const W = 560;
+        const H = 250;
+        const pad = { top: 22, right: 16, bottom: 42, left: 48 };
+        const plotW = W - pad.left - pad.right;
+        const plotH = H - pad.top - pad.bottom;
+
+        const svg = el('svg', { viewBox: `0 0 ${W} ${H}` });
+        for (let i = 0; i <= 5; i += 1) {
+            const val = (maxVal * i) / 5;
+            const y = pad.top + plotH * (1 - val / maxVal);
+            svg.appendChild(el('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: t.gridLine, 'stroke-width': 1 }));
+            const tickLabel = isPercent ? `${Math.round(val * 100)}%` : `${val.toFixed(1)}`;
+            svg.appendChild(el('text', {
+                x: pad.left - 8,
+                y: y + 4,
+                'text-anchor': 'end',
+                fill: t.textMuted,
+                'font-size': 10,
+                'font-family': 'var(--font-mono)',
+            }, tickLabel));
+        }
+
+        const seriesMeta = [
+            { key: 'baseline', label: 'Baseline (Orig)', color: t.accentSecondary },
+            { key: 'experiment_b', label: 'Exp B (Orig, 17ep)', color: t.warning },
+            { key: 'grouped_yolov8n', label: 'Grouped YOLOv8n', color: t.accentPrimary },
+        ];
+        const groupW = plotW / groups.length;
+        const barW = Math.min(24, groupW * 0.22);
+        const gap = 4;
+
+        groups.forEach((g, idx) => {
+            const cx = pad.left + groupW * idx + groupW / 2;
+            const totalW = barW * 3 + gap * 2;
+            const startX = cx - totalW / 2;
+
+            const ttRows = seriesMeta.map(s => {
+                const raw = Number(g[s.key] || 0);
+                const formatted = isPercent ? `${(raw * 100).toFixed(2)}%` : `${raw.toFixed(2)}${unit ? ' ' + unit : ''}`;
+                return { label: s.label, value: formatted, color: s.color };
+            });
+
+            seriesMeta.forEach((s, sIdx) => {
+                const raw = Number(g[s.key] || 0);
+                const h = raw > 0 ? Math.max(2, (raw / maxVal) * plotH) : 0;
+                const bx = startX + sIdx * (barW + gap);
+                const by = pad.top + plotH - h;
+                if (h > 0) {
+                    const r = el('rect', { x: bx, y: by, width: barW, height: h, rx: 3, fill: s.color, style: 'cursor:pointer;' });
+                    r.addEventListener('mousemove', evt => showTooltip(evt, g.label, ttRows));
+                    r.addEventListener('mouseleave', hideTooltip);
+                    svg.appendChild(r);
+                }
+                const valTxt = isPercent ? (raw * 100).toFixed(0) : raw.toFixed(1);
+                svg.appendChild(el('text', {
+                    x: bx + barW / 2,
+                    y: by - 4,
+                    'text-anchor': 'middle',
+                    fill: s.color,
+                    'font-size': 8.5,
+                    'font-weight': 700,
+                    'font-family': 'var(--font-mono)',
+                }, valTxt));
+            });
+
+            svg.appendChild(el('text', {
+                x: cx,
+                y: H - 12,
+                'text-anchor': 'middle',
+                fill: t.textSecondary,
+                'font-size': 10,
+                'font-weight': 600,
+            }, g.label));
+        });
+
+        wrap.innerHTML = '';
+        wrap.appendChild(svg);
+        if (legendEl) {
+            legendEl.innerHTML = seriesMeta
+                .map(s => `<span class="legend-item"><span class="legend-swatch" style="background:${s.color}"></span>${escapeHtml(s.label)}</span>`)
+                .join('');
+        }
+    }
+
+    function renderPhase4SweepChart(containerId, legendId, sweepsByModel, metricKey = 'f1') {
+        const wrap = document.getElementById(containerId);
+        const legendEl = document.getElementById(legendId);
+        if (!wrap) return;
+        if (!sweepsByModel || !sweepsByModel.baseline || sweepsByModel.baseline.length === 0) {
+            if (legendEl) legendEl.innerHTML = '';
+            renderEmptyChartState(wrap, 'Confidence threshold sweep data unavailable.');
+            return;
+        }
+
+        const t = getThemeTokens();
+        const xs = sweepsByModel.baseline.map(d => Number(d.confidence));
+        const W = 560;
+        const H = 250;
+        const pad = { top: 18, right: 20, bottom: 38, left: 46 };
+        const plotW = W - pad.left - pad.right;
+        const plotH = H - pad.top - pad.bottom;
+        const svg = el('svg', { viewBox: `0 0 ${W} ${H}` });
+
+        [0, 0.2, 0.4, 0.6, 0.8, 1.0].forEach(v => {
+            const y = pad.top + plotH * (1 - v);
+            svg.appendChild(el('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: t.gridLine, 'stroke-width': 1 }));
+            svg.appendChild(el('text', {
+                x: pad.left - 8,
+                y: y + 4,
+                'text-anchor': 'end',
+                fill: t.textMuted,
+                'font-size': 10,
+                'font-family': 'var(--font-mono)',
+            }, `${Math.round(v * 100)}%`));
+        });
+
+        const minX = xs[0];
+        const maxX = xs[xs.length - 1];
+        const xFor = c => pad.left + ((c - minX) / Math.max(maxX - minX, 0.01)) * plotW;
+        const yFor = v => pad.top + plotH * (1 - Math.min(Math.max(Number(v || 0), 0), 1));
+
+        xs.forEach(c => {
+            svg.appendChild(el('text', {
+                x: xFor(c),
+                y: H - 12,
+                'text-anchor': 'middle',
+                fill: t.textMuted,
+                'font-size': 9.5,
+                'font-family': 'var(--font-mono)',
+            }, c.toFixed(2)));
+        });
+
+        const models = [
+            { key: 'baseline', label: 'Baseline (Orig Split)', color: t.accentSecondary, dashed: '4 3' },
+            { key: 'experiment_b', label: 'Exp B (Orig, 17ep)', color: t.warning, dashed: '6 3' },
+            { key: 'grouped_yolov8n', label: 'Grouped YOLOv8n', color: t.accentPrimary, dashed: null },
+        ];
+
+        models.forEach(m => {
+            const arr = sweepsByModel[m.key] || [];
+            if (arr.length === 0) return;
+            const pts = arr.map(pt => `${xFor(pt.confidence).toFixed(1)},${yFor(pt[metricKey]).toFixed(1)}`).join(' ');
+            const polyAttrs = { fill: 'none', stroke: m.color, 'stroke-width': 2.3, points: pts };
+            if (m.dashed) polyAttrs['stroke-dasharray'] = m.dashed;
+            svg.appendChild(el('polyline', polyAttrs));
+
+            arr.forEach((pt, idx) => {
+                const dot = el('circle', {
+                    cx: xFor(pt.confidence).toFixed(1),
+                    cy: yFor(pt[metricKey]).toFixed(1),
+                    r: 3.6,
+                    fill: m.color,
+                    stroke: t.cardBg,
+                    'stroke-width': 1.2,
+                    style: 'cursor:pointer;',
+                });
+                dot.addEventListener('mousemove', evt => {
+                    const rows = models.map(mod => {
+                        const row = (sweepsByModel[mod.key] || [])[idx];
+                        const val = row ? Number(row[metricKey] || 0) : 0;
+                        return { label: mod.label, value: `${(val * 100).toFixed(2)}%`, color: mod.color };
+                    });
+                    showTooltip(evt, `conf >= ${pt.confidence.toFixed(2)} (${metricKey.toUpperCase()})`, rows);
+                });
+                dot.addEventListener('mouseleave', hideTooltip);
+                svg.appendChild(dot);
+            });
+        });
+
+        wrap.innerHTML = '';
+        wrap.appendChild(svg);
+        if (legendEl) {
+            legendEl.innerHTML = models
+                .map(m => `<span class="legend-item"><span class="legend-swatch" style="background:${m.color}"></span>${escapeHtml(m.label)}</span>`)
+                .join('');
+        }
+    }
+
     return {
         renderModelComparisonChart,
         renderThresholdCalibrationChart,
@@ -807,6 +1003,8 @@ window.AquaCharts = (() => {
         renderVideoTimelineChart,
         renderVideoSizeChart,
         renderVideoHistogramChart,
+        renderPhase4ThreeModelBars,
+        renderPhase4SweepChart,
         hideTooltip,
     };
 })();
