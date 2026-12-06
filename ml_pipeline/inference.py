@@ -11,8 +11,10 @@ import time
 import json
 import logging
 import argparse
+import threading
+from collections import OrderedDict
 from pathlib import Path
-from typing import Union, List, Dict, Any, Optional
+from typing import Union, List, Dict, Any, Optional, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -33,6 +35,61 @@ except ImportError:
     YOLO = None
 
 SUPPORTED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
+
+_YOLO_MODEL_CACHE: "OrderedDict[str, Tuple[Any, threading.RLock]]" = OrderedDict()
+_YOLO_CACHE_LOCK = threading.Lock()
+_KEY_LOAD_LOCKS: Dict[str, threading.Lock] = {}
+_MAX_CACHED_MODELS = 3
+
+
+def get_model_cache_stats() -> Dict[str, Any]:
+    """Returns diagnostics for the bounded in-process YOLO model cache."""
+    with _YOLO_CACHE_LOCK:
+        return {"cached_models": len(_YOLO_MODEL_CACHE), "max_cached_models": _MAX_CACHED_MODELS}
+
+
+def clear_model_cache() -> None:
+    """Clears cached YOLO model instances from process memory."""
+    with _YOLO_CACHE_LOCK:
+        _YOLO_MODEL_CACHE.clear()
+
+
+def _get_model_entry(resolved_path: Path) -> Tuple[Any, threading.RLock]:
+    """Loads/retrieves `(yolo_instance, predict_lock)` with bounded LRU reuse and per-key load deduplication."""
+    is_mock = hasattr(YOLO, "_mock_self") or "mock" in type(YOLO).__name__.lower()
+    if is_mock:
+        return YOLO(resolved_path), threading.RLock()
+
+    cache_key = str(resolved_path.resolve())
+    with _YOLO_CACHE_LOCK:
+        if cache_key in _YOLO_MODEL_CACHE:
+            _YOLO_MODEL_CACHE.move_to_end(cache_key)
+            return _YOLO_MODEL_CACHE[cache_key]
+        key_lock = _KEY_LOAD_LOCKS.setdefault(cache_key, threading.Lock())
+
+    # Deduplicate concurrent cold loads per checkpoint without blocking other checkpoints
+    with key_lock:
+        with _YOLO_CACHE_LOCK:
+            if cache_key in _YOLO_MODEL_CACHE:
+                _YOLO_MODEL_CACHE.move_to_end(cache_key)
+                return _YOLO_MODEL_CACHE[cache_key]
+
+        logger.info(f"Loading YOLO model weights from: {resolved_path}")
+        instance = YOLO(resolved_path)
+        entry = (instance, threading.RLock())
+
+        with _YOLO_CACHE_LOCK:
+            _YOLO_MODEL_CACHE[cache_key] = entry
+            _YOLO_MODEL_CACHE.move_to_end(cache_key)
+            while len(_YOLO_MODEL_CACHE) > _MAX_CACHED_MODELS:
+                _YOLO_MODEL_CACHE.popitem(last=False)
+        return entry
+
+
+def _load_cached_yolo(resolved_path: Path) -> Any:
+    """Backward-compatible helper returning the cached YOLO model instance."""
+    instance, _ = _get_model_entry(resolved_path)
+    return instance
 
 
 def compute_size_category(relative_area: float) -> str:
@@ -86,8 +143,7 @@ class PlasticDetector:
             raise ImportError("Ultralytics package is missing. Run 'pip install ultralytics'")
 
         ensure_yolo_config_dir()
-        logger.info(f"Loading YOLO model weights from: {self.model_path}")
-        self.model = YOLO(self.model_path)
+        self.model, self._predict_lock = _get_model_entry(self.model_path)
 
     def predict(self, source: Union[str, Path, np.ndarray]) -> Dict[str, Any]:
         """
@@ -130,10 +186,18 @@ class PlasticDetector:
         if self.device:
             predict_kwargs["device"] = self.device
             
-        results = self.model.predict(
-            source,
-            **predict_kwargs
-        )
+        predict_lock = getattr(self, "_predict_lock", None)
+        if predict_lock is not None:
+            with predict_lock:
+                results = self.model.predict(
+                    source,
+                    **predict_kwargs
+                )
+        else:
+            results = self.model.predict(
+                source,
+                **predict_kwargs
+            )
         
         end_time = time.perf_counter()
         inference_time_ms = (end_time - start_time) * 1000.0

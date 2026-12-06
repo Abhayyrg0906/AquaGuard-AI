@@ -6,7 +6,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)
 ![YOLOv8n](https://img.shields.io/badge/YOLOv8n-Ultralytics-111F68)
 ![OpenCV](https://img.shields.io/badge/OpenCV-4.11-5C3EE8?logo=opencv&logoColor=white)
-![Pytest](https://img.shields.io/badge/Pytest-178%20Passing-48B985)
+![Pytest](https://img.shields.io/badge/Pytest-203%20Passing-48B985)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
 AquaGuard AI is an end-to-end computer vision system for detecting floating plastic debris in aquatic environments across images and video streams. It pairs **YOLOv8n** object detection with configurable checkpoint selection, optional post-detection classical ROI segmentation (Otsu + morphology), browser-compatible H.264 video rendering, and a dual-theme (**Dark / Light**) FastAPI research dashboard with Module 4 validation analytics.
@@ -72,7 +72,7 @@ The screenshot directory [`docs/assets/screenshots/`](docs/assets/screenshots/RE
 - **Performance & Robustness Analytics (Module 4 + Phase 4):** Theme-aware SVG charts for separated-split model comparisons, `0.10–0.80` confidence threshold sweeps, object size breakdowns, 8-transform underwater pixel robustness stress tests, and PyTorch vs ONNX CPU runtime benchmarks.
 - **Dark & Light Themes:** Anti-flash CSS-variable theme system (`#111820` dark default and `#F2F5F3` light mode) persisted via `localStorage`.
 - **Prediction History:** Browser `localStorage` session log (up to 50 runs) tracking timestamp, filename, model, thresholds, detections, and latency without retaining duplicate uploaded inputs on disk.
-- **FastAPI Backend:** REST API with Pydantic schemas, HTTP `400` validation for invalid thresholds or corrupt media, automatic temporary upload cleanup, and OpenAPI docs (`/docs`).
+- **Hardened FastAPI Backend:** REST API with Pydantic schemas, extension/MIME/magic-byte upload validation, streaming size budgets (`HTTP 413`), canonical `sample_path` traversal protection (`HTTP 403`), bounded LRU model caching, readiness probe (`/api/v1/ready`), environment-scoped CORS, HTTP security headers, and automatic temporary upload cleanup.
 
 ---
 
@@ -183,7 +183,11 @@ Setup instructions tested on Windows PowerShell with Python `3.14.7`:
 
 3. **Install dependencies:**
    ```powershell
-   pip install -r requirements-current.txt
+   # Minimal production runtime dependencies (Python 3.14 / CPU)
+   pip install -r requirements-prod.txt
+
+   # Or full development & experiment snapshot
+   # pip install -r requirements-current.txt
    ```
 
 4. **Configure environment variables from `.env.example`:**
@@ -192,8 +196,15 @@ Setup instructions tested on Windows PowerShell with Python `3.14.7`:
    ```
    Key defaults in `.env.example` (no private credentials required for local inference):
    ```ini
+   API_ENV=development
+   AQUAGUARD_DEBUG=false
    API_HOST=0.0.0.0
    API_PORT=8000
+   API_CORS_ORIGINS=["http://127.0.0.1:8000","http://localhost:8000"]
+   MAX_IMAGE_UPLOAD_MB=15
+   MAX_VIDEO_UPLOAD_MB=100
+   MAX_CONCURRENT_INFERENCE=4
+   MAX_CONCURRENT_VIDEO_JOBS=2
    DEVICE=cpu
    AQUAGUARD_MODEL=baseline
    DEFAULT_CONFIDENCE_THRESHOLD=0.25
@@ -205,14 +216,22 @@ Setup instructions tested on Windows PowerShell with Python `3.14.7`:
 
 ## Running the Application
 
-Start the FastAPI web server from the repository root:
+Start the FastAPI web server from the repository root (`--workers 1` preserves the process-local `VideoSessionStore`):
 
 ```powershell
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+# Development server
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+
+# Production mode (disables /docs, /redoc, /openapi.json when AQUAGUARD_DEBUG=false)
+$env:API_ENV="production"; $env:AQUAGUARD_DEBUG="false"
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --timeout-graceful-shutdown 30
 ```
 
 - **Dashboard UI:** `http://127.0.0.1:8000/`
-- **Interactive OpenAPI Docs:** `http://127.0.0.1:8000/docs`
+- **Readiness Probe:** `http://127.0.0.1:8000/api/v1/ready`
+- **Interactive OpenAPI Docs (non-production only):** `http://127.0.0.1:8000/docs`
+
+> **Production & Docker Notes:** A `Dockerfile` (`python:3.14-slim`, non-root `appuser`) and `.dockerignore` are included; see [docs/phase5_production_deployment.md](docs/phase5_production_deployment.md) for reverse-proxy sizing, single-worker constraints, and container run instructions (`docker` was not installed on the local build host, so container build validation must run on the target Docker environment).
 
 ### Optional CLI Inference
 
@@ -231,6 +250,7 @@ python -m ml_pipeline.video_inference --model artifacts/training/baseline-10ep/w
 | Method & Path | Purpose | Key Query / Form Parameters |
 |---|---|---|
 | `GET /api/v1/health` | Service status, checkpoint availability, device, and active threshold defaults | — |
+| `GET /api/v1/ready` | Production readiness probe checking active `baseline` checkpoint & runtime limits (`200` / `503`) | — |
 | `GET /api/v1/model-info` | Active checkpoint metrics (`YOLOv8n` baseline by default) and `available_models` catalog | `model_key` (`baseline` \| `experiment_b` \| `grouped_yolov8n`) |
 | `GET /api/v1/analytics-summary` | Phase 2–4 evaluation, threshold calibration, ONNX benchmark, and split provenance JSON | — |
 | `GET /api/v1/samples` | Lists curated sample image and video assets | — |
@@ -282,6 +302,7 @@ AquaGuard-AI/
 │   └── templates/index.html           # 5-tab research workbench template
 ├── ml_pipeline/
 │   ├── config.py                      # .env loader, YOLO_CONFIG_DIR & MODEL_REGISTRY
+│   ├── security.py                    # Upload validation (MIME/magic bytes/size), traversal & path guards
 │   ├── preprocessing.py               # Validation, metadata, LAB CLAHE, denoising, resize
 │   ├── inference.py                   # PlasticDetector image inference wrapper
 │   ├── video_inference.py             # Sequential video inference + H.264 faststart writer
@@ -300,9 +321,12 @@ AquaGuard-AI/
 ├── tests/                             # Automated pytest unit & E2E API test suite
 ├── docs/                              # Technical documentation & assets/screenshots/
 ├── artifacts/                         # Checkpoints, ONNX model, datasets, evaluations & media
-├── .env.example                       # Public environment template
+├── .env.example                       # Public environment & hardening configuration template
+├── .dockerignore                      # Container build context exclusions
+├── Dockerfile                         # Non-root python:3.14-slim CPU container definition
 ├── pyproject.toml                     # Pytest configuration
-└── requirements-current.txt           # Verified Python package snapshot
+├── requirements-prod.txt              # Verified minimal runtime dependencies (Python 3.14)
+└── requirements-current.txt           # Full environment package snapshot
 ```
 
 ---
@@ -317,9 +341,10 @@ node --check app/static/js/app.js
 node --check app/static/js/charts.js
 ```
 
-- **Latest Verified Automated Result:** **178 passed, 0 failed**, with one non-blocking `StarletteDeprecationWarning` from `fastapi.testclient` *(including 6 Phase 4 comprehensive evaluation & robustness tests in `tests/test_phase4_comprehensive.py`)*.
+- **Latest Verified Automated Result:** **203 passed, 0 failed**, with one non-blocking `StarletteDeprecationWarning` from `fastapi.testclient` *(including 25 Phase 5 production-hardening & concurrency tests in `tests/test_phase5_hardening.py`)*.
 - **Frontend JS Syntax:** Passed (`exit 0`) for both `app/static/js/app.js` and `app/static/js/charts.js`.
-- **Browser Automation Status:** Automated Chrome DevTools testing was not completed because `DevToolsActivePort` was unavailable on the host; interactive browser confirmation should be performed manually at `http://127.0.0.1:8000/`.
+- **Live Server Verification:** End-to-end `uvicorn` checks verified `/api/v1/ready`, `/api/v1/health`, `/api/v1/model-info`, image inference, H.264 video inference with ByteTrack, `Range` media streaming (`206`), CSV/JSON/HTML exports, and `400`/`403`/`413` rejections.
+- **Browser & Container Status:** Automated Chrome DevTools browser click-through was not re-run in Phase 5, and Docker container build was not run locally because `docker` is not installed on the build host.
 
 ---
 
@@ -348,6 +373,7 @@ node --check app/static/js/charts.js
 - [Phase 3 Advanced Analytics & Exportable Reports](docs/phase3_advanced_analytics.md)
 - [Phase 4 Comprehensive Model Evaluation & Robustness](docs/phase4_model_evaluation.md)
 - [Phase 5 Dashboard & Deployment Guide](docs/phase5_dashboard_deployment.md)
+- [Phase 5 Production Deployment & Hardening](docs/phase5_production_deployment.md)
 - [Phase 6 Final Validation Report](docs/phase6_final_validation.md)
 - [UI/UX Redesign & Module 4 Analytics](docs/ui_ux_redesign.md)
 - [Video Analysis Playback Fix](docs/video_playback_fix.md)

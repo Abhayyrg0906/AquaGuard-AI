@@ -5,9 +5,10 @@ project-local writable directory for Ultralytics (`YOLO_CONFIG_DIR`) before
 `ultralytics` is imported anywhere in training, evaluation, inference, or API.
 """
 
+import json
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 from dotenv import load_dotenv
 
@@ -271,6 +272,35 @@ def get_runtime_config() -> Dict[str, Any]:
 
     api_host = os.getenv("API_HOST", os.getenv("HOST", "0.0.0.0")).strip() or "0.0.0.0"
     device = os.getenv("DEVICE", "cpu").strip() or "cpu"
+    api_env = (os.getenv("API_ENV", "development").strip() or "development").lower()
+    raw_debug = os.getenv("AQUAGUARD_DEBUG", "false").strip().lower()
+    debug_enabled = raw_debug in {"1", "true", "yes"} and api_env != "production"
+
+    raw_cors = os.getenv("API_CORS_ORIGINS", "").strip()
+    cors_origins: List[str] = ["http://127.0.0.1:8000", "http://localhost:8000"]
+    if raw_cors:
+        try:
+            parsed_cors = json.loads(raw_cors)
+            if isinstance(parsed_cors, list) and all(isinstance(x, str) for x in parsed_cors):
+                cors_origins = [x.strip() for x in parsed_cors if x.strip()]
+        except json.JSONDecodeError:
+            cors_origins = [x.strip() for x in raw_cors.split(",") if x.strip()]
+
+    def _int_env(name: str, default: int, lo: int, hi: int) -> int:
+        raw = os.getenv(name, "").strip()
+        if not raw:
+            return default
+        try:
+            val = int(raw)
+            return max(lo, min(hi, val))
+        except ValueError:
+            return default
+
+    max_image_mb = _int_env("MAX_IMAGE_UPLOAD_MB", 15, 1, 100)
+    max_video_mb = _int_env("MAX_VIDEO_UPLOAD_MB", 100, 1, 500)
+    max_conc_inference = _int_env("MAX_CONCURRENT_INFERENCE", 4, 1, 16)
+    max_conc_video = _int_env("MAX_CONCURRENT_VIDEO_JOBS", 2, 1, 8)
+    upload_retention_s = _int_env("UPLOAD_RETENTION_SECONDS", 3600, 0, 86400)
 
     active_spec = get_active_model_spec()
     try:
@@ -291,6 +321,16 @@ def get_runtime_config() -> Dict[str, Any]:
         "active_model_path": active_model_path,
         "api_host": api_host,
         "api_port": api_port,
+        "api_env": api_env,
+        "debug": debug_enabled,
+        "cors_origins": cors_origins,
+        "max_image_upload_mb": max_image_mb,
+        "max_image_upload_bytes": max_image_mb * 1024 * 1024,
+        "max_video_upload_mb": max_video_mb,
+        "max_video_upload_bytes": max_video_mb * 1024 * 1024,
+        "max_concurrent_inference": max_conc_inference,
+        "max_concurrent_video_jobs": max_conc_video,
+        "upload_retention_seconds": upload_retention_s,
         "dataset_root": os.getenv("AQUAGUARD_DATASET_ROOT", ""),
     }
 

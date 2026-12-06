@@ -12,6 +12,8 @@ import uuid
 import shutil
 import json
 import logging
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
@@ -19,6 +21,15 @@ from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+
+from ml_pipeline.security import (
+    UploadTooLargeError,
+    active_upload_guard,
+    cleanup_stale_uploads,
+    resolve_safe_sample_path,
+    save_and_validate_upload,
+    to_public_relative_path,
+)
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -82,23 +93,74 @@ except ImportError:
     logger.warning("segment_detections could not be imported from ml_pipeline.segmentation")
 
 
+ALLOWED_SAMPLE_ROOTS = (
+    PROJECT_ROOT / "artifacts" / "sample_data",
+    PROJECT_ROOT / "artifacts" / "yolo_dataset",
+    PROJECT_ROOT / "artifacts" / "yolo_dataset_video_grouped",
+)
+
+_STARTUP_CFG = get_runtime_config()
+_IMAGE_SEMAPHORE = threading.BoundedSemaphore(value=_STARTUP_CFG["max_concurrent_inference"])
+_VIDEO_SEMAPHORE = threading.BoundedSemaphore(value=_STARTUP_CFG["max_concurrent_video_jobs"])
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Handles production startup validation, stale temp cleanup, and clean shutdown."""
+    cfg = get_runtime_config()
+    PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
+    SEGMENTATION_DIR.mkdir(parents=True, exist_ok=True)
+    removed = cleanup_stale_uploads(PREDICTIONS_DIR, max_age_seconds=cfg["upload_retention_seconds"])
+    logger.info(
+        "AquaGuard AI started | env=%s debug=%s device=%s model=%s max_img_mb=%d max_vid_mb=%d cleaned_stale=%d",
+        cfg["api_env"],
+        cfg["debug"],
+        cfg["device"],
+        cfg["active_model"],
+        cfg["max_image_upload_mb"],
+        cfg["max_video_upload_mb"],
+        removed,
+    )
+    yield
+    removed_shutdown = cleanup_stale_uploads(PREDICTIONS_DIR, max_age_seconds=0)
+    logger.info("AquaGuard AI shutdown complete | cleaned_temp_uploads=%d", removed_shutdown)
+
+
+_IS_PROD = _STARTUP_CFG["api_env"] == "production" and not _STARTUP_CFG["debug"]
+
 # Initialize FastAPI application
 app = FastAPI(
     title="AquaGuard AI",
     description="AI-Based Plastic Waste Detection in Water Bodies Using Computer Vision",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc"
+    docs_url=None if _IS_PROD else "/docs",
+    redoc_url=None if _IS_PROD else "/redoc",
+    openapi_url=None if _IS_PROD else "/openapi.json",
+    lifespan=lifespan,
 )
 
-# Add CORS middleware
+# Configure environment-driven CORS without insecure wildcard+credentials combination
+_cors_origins = _STARTUP_CFG["cors_origins"]
+_allow_creds = "*" not in _cors_origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_cors_origins,
+    allow_credentials=_allow_creds,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept", "Origin"],
 )
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    """Applies baseline HTTP security headers across UI, media, and API routes."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 # Mount static and media directories
 if STATIC_DIR.exists():
@@ -260,10 +322,11 @@ async def health_check():
     try:
         resolved = resolve_model_path()
         model_loaded = resolved.exists()
-        model_path_str = str(resolved).replace("\\", "/")
+        model_path_str = to_public_relative_path(resolved, PROJECT_ROOT)
         active_model_key = _identify_model_meta(resolved).get("key", active_model_key)
     except Exception:
         model_loaded = False
+        model_path_str = to_public_relative_path(DEFAULT_MODEL_PATH, PROJECT_ROOT)
 
     return ActiveHealthResponse(
         status="healthy" if model_loaded else "degraded",
@@ -277,18 +340,56 @@ async def health_check():
     )
 
 
+@app.get("/api/v1/ready")
+async def readiness_check():
+    """Readiness probe verifying runtime engines, model loadability, and writable temporary storage."""
+    cfg = get_runtime_config()
+    try:
+        if PlasticDetector is None or process_video is None:
+            raise RuntimeError("Inference engines are unavailable.")
+        writable = PREDICTIONS_DIR.exists() and os.access(PREDICTIONS_DIR, os.W_OK)
+        if not writable:
+            raise OSError("Predictions directory is not writable.")
+        resolved = resolve_model_path()
+        # Verify the production checkpoint can actually be instantiated and cached cleanly
+        PlasticDetector(
+            model_path=resolved,
+            confidence=cfg["default_confidence_threshold"],
+            iou=cfg["default_iou_threshold"],
+            device=cfg["device"],
+        )
+        return JSONResponse(
+            status_code=200,
+            content={
+                "ready": True,
+                "status": "ready",
+                "environment": cfg["api_env"],
+                "active_model_key": _identify_model_meta(resolved).get("key", DEFAULT_MODEL_KEY),
+                "device": cfg["device"],
+                "max_image_upload_mb": cfg["max_image_upload_mb"],
+                "max_video_upload_mb": cfg["max_video_upload_mb"],
+            },
+        )
+    except Exception:
+        logger.warning("Readiness check failed: active model or runtime storage is unavailable")
+        return JSONResponse(
+            status_code=503,
+            content={"ready": False, "status": "not_ready", "detail": "Model checkpoint or runtime engine is unavailable."},
+        )
+
+
 @app.get("/api/v1/model-info", response_model=ActiveModelInfoResponse)
 async def get_model_info(model_key: Optional[str] = None):
     """Returns metadata and verified evaluation metrics for the active or requested model."""
     runtime_cfg = get_runtime_config()
     try:
         resolved = resolve_model_path(model_key)
-        model_path_str = str(resolved).replace("\\", "/")
+        model_path_str = to_public_relative_path(resolved, PROJECT_ROOT)
         meta = _identify_model_meta(resolved)
     except Exception as exc:
         if model_key:
-            raise HTTPException(status_code=400, detail=str(exc))
-        model_path_str = str(DEFAULT_MODEL_PATH).replace("\\", "/")
+            raise HTTPException(status_code=400, detail="Requested model checkpoint is unavailable or invalid.")
+        model_path_str = to_public_relative_path(DEFAULT_MODEL_PATH, PROJECT_ROOT)
         meta = dict(list_available_models()[DEFAULT_MODEL_KEY])
 
     catalog_items = [
@@ -460,31 +561,40 @@ async def predict_image(
     try:
         resolved_model = resolve_model_path(model_path or model_key)
         resolved_meta = _identify_model_meta(resolved_model)
-    except (FileNotFoundError, ValueError, RuntimeError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except (FileNotFoundError, ValueError, RuntimeError):
+        raise HTTPException(status_code=400, detail="Requested model checkpoint is unavailable or invalid.")
+
+    acquired = _IMAGE_SEMAPHORE.acquire(timeout=1.0)
+    if not acquired:
+        raise HTTPException(status_code=503, detail="Inference server is currently busy. Please retry shortly.")
 
     try:
-        # 1. Resolve source image
+        # 1. Resolve source image with extension, MIME, magic-byte & size validation
         if file is not None and file.filename:
-            # Validate extension
-            ext = Path(file.filename).suffix.lower()
-            if ext not in {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Unsupported image format '{ext}'. Allowed formats are .jpg, .jpeg, .png, .bmp, .webp, .tif, .tiff."
+            try:
+                temp_input_path, source_name, _ = save_and_validate_upload(
+                    file_obj=file.file,
+                    filename=file.filename,
+                    content_type=getattr(file, "content_type", None),
+                    dest_dir=PREDICTIONS_DIR,
+                    media_kind="image",
+                    max_bytes=runtime_cfg["max_image_upload_bytes"],
                 )
-
-            unique_id = uuid.uuid4().hex[:8]
-            temp_input_path = PREDICTIONS_DIR / f"upload_{unique_id}{ext}"
-            with open(temp_input_path, "wb") as buffer:
-                shutil.copyfileobj(file.file, buffer)
+            except UploadTooLargeError as exc:
+                raise HTTPException(status_code=413, detail=str(exc))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
             input_image_path = temp_input_path
-            source_name = file.filename
 
         elif sample_path:
-            p = PROJECT_ROOT / sample_path if not Path(sample_path).is_absolute() else Path(sample_path)
-            if not p.exists() or not p.is_file():
-                raise HTTPException(status_code=404, detail=f"Sample image path does not exist: {sample_path}")
+            try:
+                p = resolve_safe_sample_path(sample_path, PROJECT_ROOT, ALLOWED_SAMPLE_ROOTS)
+            except PermissionError as exc:
+                raise HTTPException(status_code=403, detail=str(exc))
+            except FileNotFoundError:
+                raise HTTPException(status_code=404, detail="Sample image path does not exist.")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
             input_image_path = p
             source_name = p.name
 
@@ -502,29 +612,32 @@ async def predict_image(
                 detail="No image provided. Please upload a file or select a sample image."
             )
 
-        # 2. Extract image metadata (Module 1)
-        image_meta = None
-        if extract_image_metadata is not None and input_image_path.exists():
-            try:
-                image_meta = extract_image_metadata(input_image_path)
-            except Exception as e:
-                logger.warning(f"Metadata extraction failed: {e}")
+        # 2. Extract image metadata and run inference inside active-upload protection
+        with active_upload_guard(temp_input_path):
+            image_meta = None
+            if extract_image_metadata is not None and input_image_path.exists():
+                try:
+                    image_meta = extract_image_metadata(input_image_path)
+                    if isinstance(image_meta, dict) and "source" in image_meta:
+                        image_meta["source"] = source_name
+                except Exception as e:
+                    logger.warning(f"Metadata extraction failed: {e}")
 
-        # 3. Initialize detector and run inference (Module 3)
-        detector = PlasticDetector(
-            model_path=resolved_model,
-            confidence=eff_conf,
-            iou=eff_iou,
-            device=runtime_cfg["device"]
-        )
+            # 3. Initialize detector and run inference (Module 3)
+            detector = PlasticDetector(
+                model_path=resolved_model,
+                confidence=eff_conf,
+                iou=eff_iou,
+                device=runtime_cfg["device"]
+            )
 
-        out_filename = f"annotated_{uuid.uuid4().hex[:8]}.jpg"
-        annotated_output_path = PREDICTIONS_DIR / out_filename
+            out_filename = f"annotated_{uuid.uuid4().hex[:8]}.jpg"
+            annotated_output_path = PREDICTIONS_DIR / out_filename
 
-        result = detector.annotate(
-            source=input_image_path,
-            output_path=annotated_output_path
-        )
+            result = detector.annotate(
+                source=input_image_path,
+                output_path=annotated_output_path
+            )
 
         raw_detections = result.get("detections", [])
 
@@ -587,19 +700,20 @@ async def predict_image(
             total_processing_time_ms=total_time_ms,
             message=message,
             model_key=resolved_meta.get("key"),
-            model_path=str(resolved_model).replace("\\", "/"),
+            model_path=to_public_relative_path(resolved_model, PROJECT_ROOT),
             confidence_threshold=eff_conf,
             iou_threshold=eff_iou,
         )
 
     except HTTPException:
         raise
-    except (FileNotFoundError, ValueError, OSError) as e:
-        raise HTTPException(status_code=400, detail=f"Invalid image input: {str(e)}")
-    except Exception as e:
+    except (FileNotFoundError, ValueError, OSError):
+        raise HTTPException(status_code=400, detail="Invalid or unreadable image file.")
+    except Exception:
         logger.exception("Error processing image prediction")
-        raise HTTPException(status_code=500, detail=f"Image inference failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Internal server error during image inference.")
     finally:
+        _IMAGE_SEMAPHORE.release()
         if temp_input_path is not None and temp_input_path.exists():
             temp_input_path.unlink(missing_ok=True)
 
@@ -640,30 +754,40 @@ async def predict_video(
     try:
         resolved_model = resolve_model_path(model_path or model_key)
         resolved_meta = _identify_model_meta(resolved_model)
-    except (FileNotFoundError, ValueError, RuntimeError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except (FileNotFoundError, ValueError, RuntimeError):
+        raise HTTPException(status_code=400, detail="Requested model checkpoint is unavailable or invalid.")
+
+    acquired = _VIDEO_SEMAPHORE.acquire(timeout=1.0)
+    if not acquired:
+        raise HTTPException(status_code=503, detail="Video processing capacity reached. Please retry shortly.")
 
     try:
-        # 1. Resolve source video
+        # 1. Resolve source video with extension, MIME, magic-byte & size validation
         if file is not None and file.filename:
-            ext = Path(file.filename).suffix.lower()
-            if ext not in {".mp4", ".avi", ".mov", ".mkv"}:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Unsupported video format '{ext}'. Allowed formats are .mp4, .avi, .mov, .mkv."
+            try:
+                temp_input_path, source_name, _ = save_and_validate_upload(
+                    file_obj=file.file,
+                    filename=file.filename,
+                    content_type=getattr(file, "content_type", None),
+                    dest_dir=PREDICTIONS_DIR,
+                    media_kind="video",
+                    max_bytes=runtime_cfg["max_video_upload_bytes"],
                 )
-
-            unique_id = uuid.uuid4().hex[:8]
-            temp_input_path = PREDICTIONS_DIR / f"upload_{unique_id}{ext}"
-            with open(temp_input_path, "wb") as buffer:
-                shutil.copyfileobj(file.file, buffer)
+            except UploadTooLargeError as exc:
+                raise HTTPException(status_code=413, detail=str(exc))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
             input_video_path = temp_input_path
-            source_name = file.filename
 
         elif sample_path:
-            p = PROJECT_ROOT / sample_path if not Path(sample_path).is_absolute() else Path(sample_path)
-            if not p.exists() or not p.is_file():
-                raise HTTPException(status_code=404, detail=f"Sample video path does not exist: {sample_path}")
+            try:
+                p = resolve_safe_sample_path(sample_path, PROJECT_ROOT, ALLOWED_SAMPLE_ROOTS)
+            except PermissionError as exc:
+                raise HTTPException(status_code=403, detail=str(exc))
+            except FileNotFoundError:
+                raise HTTPException(status_code=404, detail="Sample video path does not exist.")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
             input_video_path = p
             source_name = p.name
 
@@ -680,19 +804,20 @@ async def predict_video(
                 detail="No video provided. Please upload a video or select a sample."
             )
 
-        # 2. Run video inference pipeline
+        # 2. Run video inference pipeline inside active-upload protection
         out_filename = f"annotated_video_{uuid.uuid4().hex[:8]}.mp4"
         annotated_video_path = PREDICTIONS_DIR / out_filename
 
-        metrics = process_video(
-            model_path=str(resolved_model),
-            source_path=str(input_video_path),
-            output_path=str(annotated_video_path),
-            confidence=eff_conf,
-            iou=eff_iou,
-            device=runtime_cfg["device"],
-            enable_tracking=enable_tracking,
-        )
+        with active_upload_guard(temp_input_path):
+            metrics = process_video(
+                model_path=str(resolved_model),
+                source_path=str(input_video_path),
+                output_path=str(annotated_video_path),
+                confidence=eff_conf,
+                iou=eff_iou,
+                device=runtime_cfg["device"],
+                enable_tracking=enable_tracking,
+            )
 
         output_video_url = f"/media/{out_filename}"
         frames_processed = metrics.get("frames_processed", 0)
@@ -752,7 +877,7 @@ async def predict_video(
             message=message,
             source=source_name,
             model_key=resolved_meta.get("key"),
-            model_path=str(resolved_model).replace("\\", "/"),
+            model_path=to_public_relative_path(resolved_model, PROJECT_ROOT),
             confidence_threshold=eff_conf,
             iou_threshold=eff_iou,
             video_codec=metrics.get("video_codec"),
@@ -775,12 +900,13 @@ async def predict_video(
 
     except HTTPException:
         raise
-    except (FileNotFoundError, ValueError, RuntimeError, OSError) as e:
-        raise HTTPException(status_code=400, detail=f"Invalid video input: {str(e)}")
-    except Exception as e:
+    except (FileNotFoundError, ValueError, RuntimeError, OSError):
+        raise HTTPException(status_code=400, detail="Invalid or unreadable video file.")
+    except Exception:
         logger.exception("Error processing video prediction")
-        raise HTTPException(status_code=500, detail=f"Video inference failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Internal server error during video inference.")
     finally:
+        _VIDEO_SEMAPHORE.release()
         if temp_input_path is not None and temp_input_path.exists():
             temp_input_path.unlink(missing_ok=True)
 

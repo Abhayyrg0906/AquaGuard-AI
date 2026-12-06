@@ -1,0 +1,15 @@
+# AquaGuard AI — Verified Production & Runtime Dependencies (Python 3.14 / CPU)
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.34
+pydantic==2.14.4
+python-dotenv==1.2.4
+PyYAML==6.0.4
+numpy==2.5.3
+pillow==12.3.0
+opencv-python==4.11.0.86
+ultralytics==8.4.215
+torch==2.15.0
+torchvision==0.29.2
+matplotlib==3.11.2
+onnxruntime==1.32.0

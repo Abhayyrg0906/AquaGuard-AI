@@ -1,0 +1,11 @@
+warning: in the working copy of '.env.example', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/main.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'ml_pipeline/config.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'ml_pipeline/inference.py', LF will be replaced by CRLF the next time Git touches it
+ .env.example             |  19 [32m++[m[31m-[m
+ README.md                |  46 [32m++++++[m[31m--[m
+ app/main.py              | 300 [32m+++++++++++++++++++++++++++++++++[m[31m--------------[m
+ ml_pipeline/config.py    |  42 [32m++++++[m[31m-[m
+ ml_pipeline/inference.py |  78 [32m++++++++++[m[31m--[m
+ 5 files changed, 370 insertions(+), 115 deletions(-)
